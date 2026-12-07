@@ -118,9 +118,11 @@ module.exports = (app, x) => {
       if (S.vezesNaSemana(historico, s.uid, s.data, snap.id || sid) >= cfg.maxSemana) throw new Falha(409, `Limite atingido: máximo de ${cfg.maxSemana} turnos por semana nesta loja.`, "limite-semanal");
       const conflito = historico.some((t) => t.id !== sid && S.STATUS_QUE_CONTAM.includes(t.status) && t.data === s.data && !(t.saida <= s.entrada || t.entrada >= s.saida));
       if (conflito) throw new Falha(409, "Você já tem um turno neste horário.", "conflito-horario");
-      const sp = S.calcularDiaria(S.cfgDoSplit(pgSnap.data()?.split) || cfg, nivel.id, s.bonusCentavos || 0);   // taxas congeladas no pedido + comissão do nível de agora
+      // Os 2 primeiros turnos do promotor (aceitos, pagos ou concluídos) têm comissão 0%. Contagem dentro da transação: dois aceites simultâneos não furam o limite.
+      const semTaxa = Math.max(historico.filter((t) => t.id !== sid && S.STATUS_QUE_CONTAM.includes(t.status)).length, nivel.concluidosRep || 0) < S.TURNOS_SEM_TAXA;
+      const sp = S.calcularDiaria(S.cfgDoSplit(pgSnap.data()?.split) || cfg, nivel.id, s.bonusCentavos || 0, { semTaxa });   // taxas congeladas no pedido + nível/turno promocional de agora; meio ainda indefinido → taxa MP estimada em 5%
       tx.update(sRef, { status: "aceita", promotorUid: u.uid, promotorNome: String(p.nome || "Promotor").slice(0, 100), aceitoEm: FieldValue.serverTimestamp(),
-        promotorNivel: nivel.id, nivelAceite: nivel.id, comissaoPct: nivel.comissaoPct, valorPromotorCentavos: sp.promotor });
+        promotorNivel: nivel.id, nivelAceite: nivel.id, semTaxa, comissaoPct: semTaxa ? 0 : nivel.comissaoPct, valorPromotorCentavos: sp.promotor });
     });
     res.json({ ok: true });
   }));
@@ -151,7 +153,7 @@ module.exports = (app, x) => {
       if (s.status !== "aceita") throw new Falha(409, "Não é possível desistir deste turno.", "estado-invalido");
       if (s.fase) throw new Falha(409, "Você já fez check-in neste turno. Finalize o serviço (check-out) ou fale com o suporte.", "servico-em-andamento");
       const congeladoPg = (await tx.get(db.collection("pagamentos_internos").doc(sid))).data()?.split;
-      tx.update(ref, { status: "aberta", promotorUid: FieldValue.delete(), promotorNome: FieldValue.delete(), aceitoEm: FieldValue.delete(), promotorNivel: FieldValue.delete(), nivelAceite: FieldValue.delete(), comissaoPct: FieldValue.delete(),
+      tx.update(ref, { status: "aberta", promotorUid: FieldValue.delete(), promotorNome: FieldValue.delete(), aceitoEm: FieldValue.delete(), promotorNivel: FieldValue.delete(), nivelAceite: FieldValue.delete(), comissaoPct: FieldValue.delete(), semTaxa: FieldValue.delete(),
         valorPromotorCentavos: S.calcularDiaria(S.cfgDoSplit(congeladoPg) || S.PADRAO, "bronze", s.bonusCentavos || 0).promotor });
       return { tardio: emCimaDaHora(s), s };
     });

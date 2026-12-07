@@ -25,7 +25,7 @@ export const msgEmail = (e, criando = false) => {
 };
 
 /** modoAtual: () => "entrar" | "criar" (do seletor de modo da página). */
-export function ligarLoginEmail({ modoAtual }) {
+export function ligarLoginEmail({ modoAtual, validarExtras = null }) {
     const form = $("form-email"); if (!form) return;
     let aguardandoTermos = false;
     const erro = (t = "") => { $("em-erro").textContent = t; $("em-ok").hidden = true; };
@@ -55,6 +55,7 @@ export function ligarLoginEmail({ modoAtual }) {
             if (nome.length < 3) return erro("Digite seu nome completo.");
             if (senha.length < 8) return erro("A senha precisa ter pelo menos 8 caracteres.");
             if (senha !== $("em-senha2").value) return erro("As senhas não conferem.");
+            if (validarExtras && !validarExtras()) return;                                       // campos extras do cadastro (loja: razão social + CNPJ)
             if (!$("check-termos").checked) { aguardandoTermos = true; abrir("sheet-termos"); return; }   // mesmo aceite dos Termos do botão do Google
         }
         ocupar(true); gravarModo(modoAtual()); gravarTermos(criando);
@@ -64,12 +65,39 @@ export function ligarLoginEmail({ modoAtual }) {
     });
     $("btn-aceitar-termos")?.addEventListener("click", () => { if (!aguardandoTermos) return; aguardandoTermos = false; $("check-termos").checked = true; setTimeout(() => form.requestSubmit(), 0); });
 
-    $("btn-esqueci").addEventListener("click", async () => {
-        erro(); const email = $("em-email").value.trim();
-        if (!EMAIL_OK.test(email)) return erro("Digite seu e-mail no campo acima para receber o link de nova senha.");
-        ocupar(true);
-        try { await recuperarSenha(email); ok("Se existir uma conta com este e-mail, enviamos um link para criar uma nova senha. Olhe também o spam."); }
-        catch (e) { console.warn(e.code || e); erro(msgEmail(e)); }
-        finally { ocupar(false); }
+    // "Esqueci minha senha": abre uma janela própria (e-mail + enviar) em vez de só mostrar um erro quando o campo está vazio.
+    $("btn-esqueci").addEventListener("click", () => { erro(); abrirRecuperacao($("em-email").value.trim()); });
+}
+
+/** Janela de recuperação de senha (loja e promotor): pede o e-mail e dispara o link de redefinição do Firebase. A resposta é sempre a mesma (não revela se o e-mail existe). */
+function abrirRecuperacao(emailInicial = "") {
+    const voltar = document.activeElement, ov = document.createElement("div");
+    ov.className = "app-overlay centro active"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-labelledby", "rec-t");
+    ov.innerHTML = `<form class="modal-box dlg-recuperar" novalidate><div class="modal-ico" aria-hidden="true">🔑</div><h3 id="rec-t">Recuperar senha</h3>
+        <p class="muted small" id="rec-sub" style="margin-top:8px">Digite o e-mail do seu cadastro. Enviaremos um link para você criar uma nova senha.</p>
+        <div class="field" id="rec-campo"><label for="rec-email">E-mail</label><input id="rec-email" type="email" inputmode="email" autocomplete="username" maxlength="120" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="voce@email.com"></div>
+        <p class="msg-erro" id="rec-erro" role="alert"></p><p class="msg-ok" id="rec-ok" role="status" hidden></p>
+        <div class="modal-acoes"><button type="submit" class="btn btn-primary" id="rec-enviar">Enviar link</button><button type="button" class="btn btn-ghost" id="rec-fechar">Cancelar</button></div></form>`;
+    const q = (id) => ov.querySelector(`#${id}`);
+    const fim = () => { document.removeEventListener("keydown", tecla, true); ov.remove(); if (!document.querySelector(".app-overlay.active")) document.body.classList.remove("no-scroll"); try { voltar?.focus?.(); } catch (e) {} };
+    const tecla = (e) => { if (e.key === "Escape") { e.stopPropagation(); fim(); } };
+    q("rec-email").value = EMAIL_OK.test(emailInicial) ? emailInicial : "";
+    q("rec-fechar").addEventListener("click", fim);
+    ov.addEventListener("click", (e) => { if (e.target === ov) fim(); });
+    q("rec-email").addEventListener("input", () => { q("rec-erro").textContent = ""; });
+    ov.querySelector("form").addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        if (q("rec-enviar").dataset.enviado) return fim();
+        const email = q("rec-email").value.trim();
+        if (!EMAIL_OK.test(email)) { q("rec-erro").textContent = "Digite um e-mail válido."; q("rec-email").focus(); return; }
+        q("rec-enviar").disabled = true; q("rec-enviar").textContent = "Enviando…"; q("rec-erro").textContent = "";
+        try {
+            await recuperarSenha(email);
+            q("rec-campo").hidden = true; q("rec-sub").hidden = true; q("rec-ok").hidden = false;
+            q("rec-ok").textContent = `Pronto! Se existir uma conta com ${email}, enviamos um link para criar uma nova senha. Olhe também a caixa de spam. Quem entra só com o Google não tem senha: use “Entrar com Google”.`;
+            q("rec-enviar").dataset.enviado = "1"; q("rec-enviar").textContent = "Fechar"; q("rec-fechar").hidden = true;
+        } catch (e) { console.warn(e.code || e); q("rec-erro").textContent = msgEmail(e); q("rec-enviar").textContent = "Enviar link"; }
+        finally { q("rec-enviar").disabled = false; q("rec-enviar").focus(); }
     });
+    document.addEventListener("keydown", tecla, true); document.body.appendChild(ov); document.body.classList.add("no-scroll"); q("rec-email").focus();
 }

@@ -1,6 +1,6 @@
 // Funções puras (sem DOM, sem Firebase): dinheiro, validação, formatação.
 // Testadas em node: `node test/split.test.js`
-import { NIVEIS, GEO_RAIO_METROS, CANCELAMENTO_TARDIO_HORAS, VALOR_DIARIA_CENTAVOS, COMISSAO_PLATAFORMA_CENTAVOS, REPASSE_PROFISSIONAL_CENTAVOS, TAXA_FIXA_CENTAVOS, HORAS_MIN_TURNO, HORAS_MAX_TURNO, MAX_VEZES_SEMANA_LOJA, IDADE_MINIMA, IDADE_MAIORIDADE } from "./config.js";
+import { NIVEIS, GEO_RAIO_METROS, CANCELAMENTO_TARDIO_HORAS, MULTAS_CENTAVOS, LIBERACAO_DIAS, MP_OAUTH_VALIDADE_MESES, TURNOS_SEM_TAXA, MP_TAXAS_BPS, CNPJ_EMPRESA, REGIAO_ATENDIMENTO, TREINAMENTO_TEMPO_MEDIO, EMAIL_PRIVACIDADE, WHATSAPP_SUPORTE, VALOR_DIARIA_CENTAVOS, COMISSAO_PLATAFORMA_CENTAVOS, REPASSE_PROFISSIONAL_CENTAVOS, TAXA_FIXA_CENTAVOS, HORAS_MIN_TURNO, HORAS_MAX_TURNO, MAX_VEZES_SEMANA_LOJA, IDADE_MINIMA, IDADE_MAIORIDADE } from "./config.js";
 
 // ---------- Taxas vigentes (DINÂMICAS) ----------
 // Começam no padrão de config.js (o app abre mesmo offline) e são substituídas pelo que o servidor devolve em
@@ -35,19 +35,34 @@ export const nivelPorId = (id) => NIVEIS.find((n) => n.id === id) || NIVEIS[0];
 export const nivelPorConcluidos = (n) => { const c = Math.max(0, Math.floor(Number(n) || 0)); return [...NIVEIS].reverse().find((x) => c >= x.minConcluidos); };
 /** Comissão da plataforma para um nível: o Bronze é a comissão vigente (TAXAS, editável pelo admin); os demais níveis escalam proporcionalmente. */
 export const comissaoDoNivel = (id) => Math.round((TAXAS.comissaoCentavos * nivelPorId(id).comissaoPct) / NIVEIS[0].comissaoPct);
-/** Divisão da diária por nível (+ bônus de urgência, 100% do promotor). O servidor repete este cálculo — o navegador só exibe. */
-export function calcularDiaria(nivel = "bronze", bonusCentavos = 0) {
+/** Meio de pagamento a partir do `payment_type_id` do Mercado Pago (ou do rótulo interno). Outro valor → "indefinido" (fallback conservador de 5%). */
+export const meioDePagamento = (m) => { const x = String(m || "").toLowerCase(); return x === "pix" || x === "bank_transfer" ? "pix" : x === "cartao" || x === "credit_card" ? "cartao" : "indefinido"; };
+export const ROTULO_MEIO = { pix: "Pix", cartao: "Cartão de crédito à vista", indefinido: "Meio ainda não definido (estimativa conservadora)" };
+/** Comissão da plataforma em pontos-base (2500 = 25%) sobre o líquido do Mercado Pago. `semTaxa` = um dos 2 primeiros turnos (0%). */
+export const bpsComissao = (id, semTaxa = false) => semTaxa ? 0 : Math.round((TAXAS.comissaoCentavos * 10000 * nivelPorId(id).comissaoPct) / (TAXAS.diariaCentavos * NIVEIS[0].comissaoPct));
+/**
+ * Divisão da diária (modelo v2) — ESPELHO de server/split.js; o servidor repete este cálculo e o navegador só exibe.
+ * Ordem: 1) taxa do Mercado Pago sobre o bruto → 2) comissão da plataforma sobre o que restou → 3) líquido do promotor (+ bônus de urgência, 100% dele).
+ * opts: { meio: "pix" | "cartao" | "indefinido", semTaxa: boolean }.
+ */
+export function calcularDiaria(nivel = "bronze", bonusCentavos = 0, opts = {}) {
     const { diariaCentavos: valor, taxaFixaCentavos: taxaFixa, comissaoCentavos: comissaoBase } = TAXAS;
-    const bonus = Number.isInteger(bonusCentavos) && bonusCentavos > 0 ? bonusCentavos : 0, n = nivelPorId(nivel), comissao = comissaoDoNivel(n.id);
-    return { valor, promotor: valor - comissao + bonus, comissao, royalty: comissao, taxaFixa, app: comissao + taxaFixa, total: valor + taxaFixa + bonus,
-        pct: (comissao * 100) / valor, bonus, nivel: n.id, comissaoBase, modelo: "diaria-v1", versaoTaxas: TAXAS.versao };
+    const bonus = Number.isInteger(bonusCentavos) && bonusCentavos > 0 ? bonusCentavos : 0, n = nivelPorId(nivel);
+    const meio = meioDePagamento(opts.meio), semTaxa = opts.semTaxa === true, mpBps = MP_TAXAS_BPS[meio];
+    const taxaMp = Math.round((valor * mpBps) / 10000), liquidoMp = valor - taxaMp, cBps = bpsComissao(n.id, semTaxa);
+    const liquidoPromotor = Math.floor((liquidoMp * (10000 - cBps) * 2 + 10000) / 20000), comissao = liquidoMp - liquidoPromotor;
+    return { valor, promotor: liquidoPromotor + bonus, comissao, royalty: comissao, taxaFixa, taxaMp, taxaMpBps: mpBps, meio, app: comissao + taxaFixa, total: valor + taxaFixa + bonus,
+        pct: cBps / 100, bonus, nivel: n.id, semTaxa, liquidoMp, comissaoBase, modelo: "diaria-v2", versaoTaxas: TAXAS.versao };
 }
 /** Compatível com o código antigo: o preço é a diária fixa, independente da duração. */
 export function calcularTurno(minutos) {
     const m = Math.round(minutos);
     if (!Number.isInteger(m) || m <= 0) throw new Error("duração inválida");
-    return { ...calcularDiaria(), minutos: m, horas: m / 60, liquidoPromotor: TAXAS.repasseCentavos };
+    const d = calcularDiaria();
+    return { ...d, minutos: m, horas: m / 60, liquidoPromotor: d.promotor };
 }
+/** Texto de percentual em pt-BR a partir de pontos-base: 99 → "0,99%", 500 → "5%". */
+export const pctBps = (bps) => `${String(bps / 100).replace(".", ",")}%`;
 /** "" se o horário é válido; senão a mensagem de erro. */
 export function validarTurno(entrada, saida) {
     const m = minutosEntre(entrada, saida);
@@ -79,7 +94,7 @@ export const visaoLoja = (s) => ({ valor: s.valor, taxaFixa: s.taxaFixa, total: 
 export const visaoPromotor = (s) => ({ liquido: s.promotor });
 /** Líquido do promotor de um pedido (pedidos antigos, sem o campo novo, caem no cálculo). */
 export const valorPromotor = (p) => {
-    return Number.isInteger(p.valorPromotorCentavos) ? p.valorPromotorCentavos : TAXAS.repasseCentavos;
+    return Number.isInteger(p.valorPromotorCentavos) ? p.valorPromotorCentavos : calcularDiaria().promotor;
 };
 
 // ---------- Idade (espelho do servidor; o servidor decide) ----------
@@ -194,26 +209,73 @@ export const SETOR_CATEGORIA = {
 export const categoriaDoSetor = (foco) => SETOR_CATEGORIA[foco] || null;
 
 // ---------- Textos ----------
-// A discriminação de taxas/comissões aparece SOMENTE nos Termos de Uso ("Li e concordo").
-// Telas, checkout, resumos e nota mostram apenas o que cada lado precisa ver.
-export function textoTermos(perfil) {
-    const diaria = brl(TAXAS.diariaCentavos), com = brl(TAXAS.comissaoCentavos), rep = brl(TAXAS.repasseCentavos);
-    const comuns = `<strong>Remuneração e comissão.</strong> A diária padrão é de ${diaria} por turno. A comissão da plataforma é <strong>progressiva</strong>, conforme o nível de confiabilidade do profissional no momento do aceite: ${NIVEIS.map((n) => `${n.nome} ${String(Math.round(calcularDiaria(n.id).pct * 10) / 10).replace(".", ",")}% (comissão de ${brl(calcularDiaria(n.id).comissao)}, repasse de ${brl(calcularDiaria(n.id).promotor)}; a partir de ${n.minConcluidos} chamados concluídos)`).join("; ")}. O valor pago pela loja é sempre o mesmo; o nível só muda a divisão. Ficando 2 meses sem concluir chamados, o nível é rebaixado. O repasse é creditado na carteira digital do profissional (início no Bronze: retenção de ${com} e repasse de ${rep}). O repasse fica em carência por alguns dias antes de poder ser sacado e pode ser estornado em caso de reembolso ou contestação do pagamento.<br><br>
-  <strong>Limites de turno.</strong> Cada turno tem de ${TAXAS.horasMin} a ${TAXAS.horasMax} horas, e o mesmo promotor pode trabalhar no máximo ${TAXAS.maxSemana} vezes por semana (segunda a domingo) na mesma loja.`;
-    if (perfil === "promotor") return `<strong>1. Autonomia.</strong> Você é prestador independente; escolhe os turnos que aceita. Não há vínculo empregatício com a plataforma ou com as lojas.<br><br>
-  <strong>2.</strong> ${comuns}<br><br>
-  <strong>3. Idade.</strong> O cadastro é permitido a partir dos ${IDADE_MINIMA} anos. De ${IDADE_MINIMA} a ${IDADE_MAIORIDADE - 1} anos é obrigatória a autorização de um responsável legal, e há restrições de horário (apenas diurno) e de setores.<br><br>
-  <strong>4. Treinamento obrigatório.</strong> Para aceitar turnos é preciso concluir todos os vídeos de capacitação do projeto PRATICAMENTE.<br><br>
-  <strong>5. Aprovação.</strong> Seu cadastro passa por análise antes de liberar as ofertas.<br><br>
-  <strong>6. Compromisso.</strong> Aceitou, compareça. Se não puder, use “Desistir” com antecedência para o turno voltar à fila. Desistir ou faltar com menos de ${CANCELAMENTO_TARDIO_HORAS} h do início gera advertência e multa; na 3ª advertência a conta é bloqueada permanentemente.<br><br>
-  <strong>6-A. Presença e foto.</strong> O check-in só é aceito a até ${GEO_RAIO_METROS} m da loja, pelo GPS do aparelho, e o check-out exige foto da gôndola reabastecida, guardada para auditoria da loja e da marca atendida. O pagamento só é liberado depois do serviço executado.<br><br>
-  <strong>7. Obrigações fiscais.</strong> Seus ganhos podem ter obrigações tributárias. A nota emitida pela plataforma é um comprovante da loja e não substitui NFS-e.<br><br>
-  <strong>8. Dados pessoais.</strong> CPF, nascimento, telefone e chave Pix são guardados cifrados e usados apenas para cadastro, pagamento e obrigações legais.`;
-    return `<strong>1. O serviço.</strong> A plataforma conecta a sua loja a promotores autônomos. Eles não têm vínculo empregatício com a plataforma nem com a loja.<br><br>
-  <strong>2.</strong> ${comuns}<br><br>
-  <strong>3. Cartão de crédito.</strong> Para solicitar ou pagar um serviço é obrigatório manter um cartão de crédito válido cadastrado.<br><br>
-  <strong>4. Pagamento.</strong> Você só paga depois do serviço, por Pix ou cartão, pelo Mercado Pago.<br><br>
-  <strong>5. Cancelamento e advertências.</strong> Pode cancelar sem custo com antecedência. Cancelar com menos de ${CANCELAMENTO_TARDIO_HORAS} h do início de um turno já aceito, ou não receber o promotor no horário, gera advertência e multa à loja, com registro de infração; na 3ª advertência a conta é bloqueada. Depois do check-in do promotor o pedido não pode mais ser cancelado.<br><br>
-  <strong>5-A. Auditoria.</strong> A foto do check-out fica disponível para a loja avaliar e, se houver marca/indústria vinculada ao pedido, também para ela, junto com o histórico de presença por GPS.<br><br>
-  <strong>6. Nota.</strong> A cada pagamento a plataforma emite uma nota de serviço em nome da sua empresa. Ela é um comprovante e não substitui NFS-e.`;
+// Fonte única dos Termos de Uso: landing, cadastro da loja, cadastro do promotor e diálogos mostram ESTE texto, montado com os valores vigentes (TAXAS/config.js).
+// A numeração é gerada aqui (1., 2., 3. …): para incluir ou tirar uma cláusula basta mexer na lista, sem renumerar à mão.
+const pct1 = (n) => String(Math.round(n * 10) / 10).replace(".", ",");
+const marcador = (v) => (String(v || "").includes("{{") ? `<mark>${esc(v)}</mark>` : esc(v));
+export const regiaoAtendimentoTxt = () => REGIAO_ATENDIMENTO.map((c) => String(c)).join(", ");
+const linkPrivacidade = '<a href="privacidade.html" target="_blank" rel="noopener">Política de Privacidade</a>';
+
+/** Tabela de exemplo: líquido do promotor por nível para a diária vigente, em Pix e no cartão à vista (estimativa de 5%). */
+function exemploLiquido() {
+    const linha = (meio) => NIVEIS.map((n) => `${n.nome} ${brl(calcularDiaria(n.id, 0, { meio }).promotor)}`).join(" · ");
+    return `Exemplo com a diária de ${brl(TAXAS.diariaCentavos)}: no <strong>Pix</strong> (taxa MP ${brl(calcularDiaria("bronze", 0, { meio: "pix" }).taxaMp)}) o líquido é ${linha("pix")}; no <strong>cartão</strong>, enquanto o meio não está definido, estimamos 5% (${brl(calcularDiaria("bronze", 0, { meio: "indefinido" }).taxaMp)}): ${linha("indefinido")}. Nos 2 primeiros turnos (comissão 0%) o líquido é ${brl(calcularDiaria("bronze", 0, { meio: "pix", semTaxa: true }).promotor)} no Pix.`;
 }
+function clausulaRemuneracao() {
+    const diaria = brl(TAXAS.diariaCentavos);
+    const niveis = NIVEIS.map((n) => `${n.nome} ${pct1(calcularDiaria(n.id).pct)}% (${n.minConcluidos ? `a partir de ${n.minConcluidos} chamados concluídos` : "nível inicial"})`).join("; ");
+    return `<strong>Remuneração e comissão.</strong> A diária padrão é de ${diaria} por turno. O valor pago pela loja é sempre o mesmo, qualquer que seja o nível do profissional ou o meio de pagamento; as taxas saem do valor repassado, nesta ordem: <strong>(1)</strong> desconta-se do valor bruto a taxa do Mercado Pago (Pix ${pctBps(MP_TAXAS_BPS.pix)}; cartão de crédito à vista ${pctBps(MP_TAXAS_BPS.cartao)}; enquanto o meio de pagamento ainda não está definido usamos a estimativa conservadora de ${pctBps(MP_TAXAS_BPS.indefinido)}); <strong>(2)</strong> sobre o valor que restou aplica-se a comissão da plataforma. A comissão é <strong>0% nos ${TURNOS_SEM_TAXA} primeiros turnos</strong> do profissional (taxa zero promocional) e depois <strong>progressiva</strong>, conforme o nível no momento do aceite: ${niveis}. Ficando 2 meses sem concluir chamados, o nível é rebaixado. ${exemploLiquido()} O valor exato aparece na oferta antes do aceite.`;
+}
+const horasTxt = (h) => String(h).replace(".", ",");
+const clausulaLimites = () => `<strong>Limites de turno.</strong> Cada turno tem de ${horasTxt(TAXAS.horasMin)} a ${horasTxt(TAXAS.horasMax)} horas, e o mesmo promotor pode trabalhar no máximo ${TAXAS.maxSemana} vezes por semana (segunda a domingo) na mesma loja.`;
+const clausulaRegiao = () => `<strong>Região de atendimento.</strong> No lançamento a operação está ativa em: ${marcador(regiaoAtendimentoTxt())}. Pedidos e ofertas só valem dentro do raio de atendimento da plataforma; novas cidades e regiões serão anunciadas na plataforma e na página inicial conforme a expansão.`;
+const clausulaRecebimento = () => `<strong>Como e quando o promotor recebe.</strong> (1) O promotor faz o check-in no local (geolocalização e QR Code) e, ao terminar, o check-out com a foto da gôndola; (2) a loja confirma e paga pelo Mercado Pago (Pix ou cartão) — o pagamento só é liberado depois do check-out; (3) pago e validado, o valor líquido do promotor é creditado automaticamente na carteira digital, no mesmo instante em que a plataforma recebe; (4) o saldo fica em carência de ${LIBERACAO_DIAS} dias e depois pode ser sacado por Pix. Para receber a divisão automaticamente na sua própria conta, o promotor vincula a conta do Mercado Pago por autorização (OAuth), válida por ${MP_OAUTH_VALIDADE_MESES} meses — a plataforma avisa antes do vencimento para renovar. Sem o vínculo o valor permanece na carteira digital e é sacado por Pix. O repasse pode ser estornado em caso de reembolso ou contestação do pagamento.`;
+const clausulaPrivacidade = () => `<strong>Privacidade (LGPD).</strong> Tratamos dados cadastrais, CNPJ/CPF, localização no check-in, fotos do check-out e dados de pagamento apenas para operar a plataforma, pagar e cumprir obrigações legais. Detalhes e como exercer seus direitos na ${linkPrivacidade}.`;
+const multa = (k) => brl(MULTAS_CENTAVOS[k]);
+
+export function textoTermos(perfil) {
+    const cl = perfil === "promotor" ? [
+        "<strong>Autonomia.</strong> Você é prestador independente; escolhe os turnos que aceita. Não há vínculo empregatício com a plataforma ou com as lojas.",
+        clausulaRemuneracao(),
+        clausulaLimites(),
+        clausulaRecebimento(),
+        clausulaRegiao(),
+        `<strong>Idade.</strong> O cadastro é permitido a partir dos ${IDADE_MINIMA} anos. De ${IDADE_MINIMA} a ${IDADE_MAIORIDADE - 1} anos é obrigatória a autorização de um responsável legal, e há restrições de horário (apenas diurno) e de setores.`,
+        `<strong>Treinamento obrigatório.</strong> Para aceitar turnos é preciso concluir os vídeos de capacitação do projeto PRATICAMENTE e a habilitação de cada categoria em que você quer atuar (vídeo assistido no tempo real, seguido de questionário com 100% de acerto). Tempo médio estimado: ${marcador(TREINAMENTO_TEMPO_MEDIO)}.`,
+        "<strong>Aprovação.</strong> Seu cadastro passa por análise antes de liberar as ofertas.",
+        `<strong>Política de cancelamento, desistência e faltas (no-show).</strong> Aceitou, compareça. Desistir com ${CANCELAMENTO_TARDIO_HORAS} h ou mais de antecedência não tem custo: o turno volta à fila. Desistir com menos de ${CANCELAMENTO_TARDIO_HORAS} h do início gera advertência e multa de ${multa("desistencia_tardia")}; faltar sem fazer check-in no prazo (falta injustificada, no-show) gera advertência e multa de ${multa("falta_promotor")}, debitadas da sua carteira. A 3ª advertência bloqueia a conta permanentemente.`,
+        `<strong>Presença e foto.</strong> O check-in só é aceito a até ${GEO_RAIO_METROS} m da loja, pelo GPS do aparelho, e o check-out exige foto da gôndola reabastecida, guardada para auditoria da loja e da marca atendida. O pagamento só é liberado depois do serviço executado.`,
+        "<strong>Obrigações fiscais.</strong> Seus ganhos podem ter obrigações tributárias. A nota emitida pela plataforma é um comprovante da loja e não substitui NFS-e.",
+        clausulaPrivacidade()
+    ] : [
+        "<strong>O serviço.</strong> A plataforma conecta a sua loja a promotores autônomos. Eles não têm vínculo empregatício com a plataforma nem com a loja.",
+        clausulaRemuneracao(),
+        clausulaLimites(),
+        clausulaRegiao(),
+        "<strong>Cadastro da loja.</strong> O cadastro exige o nome fantasia ou razão social e o CNPJ da loja (14 dígitos válidos); a nota de serviço é emitida em nome desses dados.",
+        "<strong>Cartão de crédito.</strong> Para solicitar ou pagar um serviço é obrigatório manter um cartão de crédito válido cadastrado.",
+        "<strong>Pagamento.</strong> Você só paga depois do serviço, por Pix ou cartão, pelo Mercado Pago. O pagamento é liberado depois do check-out do promotor (QR Code e foto da gôndola); o valor é dividido automaticamente entre o promotor e a plataforma.",
+        `<strong>Política de cancelamento.</strong> Você pode cancelar sem custo enquanto o pedido está aberto e, depois que um promotor aceitou, com ${CANCELAMENTO_TARDIO_HORAS} h ou mais de antecedência do início. Cancelar com menos de ${CANCELAMENTO_TARDIO_HORAS} h do início de um turno já aceito, ou não receber o promotor no horário (falta da loja), gera advertência e multa de ${multa("cancelamento_tardio_loja")} (falta da loja: ${multa("falta_loja")}), com registro de infração; o promotor que se deslocou pode acionar o suporte para análise do caso. A 3ª advertência bloqueia a conta. Depois do check-in do promotor o pedido não pode mais ser cancelado. Quando é o promotor que desiste ou falta, o turno volta à fila e o promotor é penalizado.`,
+        "<strong>Auditoria.</strong> A foto do check-out fica disponível para a loja avaliar e, se houver marca/indústria vinculada ao pedido, também para ela, junto com o histórico de presença por GPS.",
+        "<strong>Nota.</strong> A cada pagamento a plataforma emite uma nota de serviço em nome da sua empresa. Ela é um comprovante e não substitui NFS-e.",
+        clausulaPrivacidade()
+    ];
+    return cl.map((t, i) => (t.startsWith("<strong>") ? t.replace("<strong>", `<strong>${i + 1}. `) : `<strong>${i + 1}.</strong> ${t}`)).join("<br><br>");
+}
+
+/** Perguntas frequentes da landing (mesma fonte dos Termos): [pergunta, resposta em HTML]. */
+export function faqLanding() {
+    const dia = brl(TAXAS.diariaCentavos);
+    return [
+        ["Em quais cidades vocês atendem?", `No lançamento: ${marcador(regiaoAtendimentoTxt())}. Estamos em expansão — novas cidades serão anunciadas aqui na página.`],
+        ["Quanto custa e quanto é a duração do turno?", `A diária é de ${dia} por turno de ${TAXAS.horasMin} a ${TAXAS.horasMax} horas, sem mensalidade. Você só paga depois do serviço, por Pix ou cartão.`],
+        ["O que acontece se a loja cancelar o turno?", `Sem custo se o pedido ainda está aberto ou com ${CANCELAMENTO_TARDIO_HORAS} h ou mais de antecedência. Com menos de ${CANCELAMENTO_TARDIO_HORAS} h do início, a loja recebe advertência e multa de ${multa("cancelamento_tardio_loja")}; se o promotor chegar e o serviço não for realizado, a multa é de ${multa("falta_loja")}.`],
+        ["E se o promotor faltar?", `Desistir com menos de ${CANCELAMENTO_TARDIO_HORAS} h gera multa de ${multa("desistencia_tardia")}; faltar sem check-in no prazo, ${multa("falta_promotor")}. Ao reportar, o turno volta à fila. Na 3ª advertência a conta é bloqueada.`],
+        ["Quanto tempo leva o treinamento do promotor?", `Tempo médio estimado: ${marcador(TREINAMENTO_TEMPO_MEDIO)}. Cada categoria exige vídeo assistido e questionário com 100% de acerto antes de liberar os turnos.`],
+        ["Como e quando o promotor recebe?", `Check-in no local → serviço → check-out com QR Code e foto da gôndola → pagamento da loja pelo Mercado Pago → divisão automática. O líquido cai na carteira do promotor na hora e fica disponível para saque por Pix após ${LIBERACAO_DIAS} dias de carência.`],
+        ["Quais taxas o promotor paga?", `Primeiro o Mercado Pago desconta a taxa (Pix ${pctBps(MP_TAXAS_BPS.pix)}, cartão à vista ${pctBps(MP_TAXAS_BPS.cartao)}); depois a plataforma aplica a comissão sobre o que restou: 0% nos ${TURNOS_SEM_TAXA} primeiros turnos, depois ${NIVEIS.map((n) => `${n.nome} ${pct1(calcularDiaria(n.id).pct)}%`).join(", ")}. Use o simulador acima.`]
+    ];
+}
+export const cnpjEmpresaTxt = () => CNPJ_EMPRESA;
+export const contatoPrivacidade = () => EMAIL_PRIVACIDADE;
+export { WHATSAPP_SUPORTE };

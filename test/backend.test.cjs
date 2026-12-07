@@ -63,24 +63,25 @@ const testes = [];
 const t = (nome, fn) => testes.push([nome, fn]);
 
 // =================== 1. MODELO FINANCEIRO ===================
-t("diária: R$200 = R$150 profissional + R$50 plataforma; nada some nem sobra", async () => {
+t("diária v2: bruto R$200 → taxa do Mercado Pago primeiro, comissão do nível sobre o que sobra; nada some nem sobra", async () => {
   const d = S.calcularDiaria();
-  assert.deepEqual([d.total, d.promotor, d.comissao, d.app], [20000, 15000, 5000, 5000]); assert.equal(d.promotor + d.app, d.total);
-  assert.equal(S.PCT_REPASSE, 75, "150/200 é 75% (o enunciado fala em 80%: ver documentação)");
-  for (const [e, s] of [["08:00", "12:00"], ["08:00", "14:00"]]) assert.equal(S.validarTurno(e, s), "");
-  assert.match(S.validarTurno("08:00", "11:59"), /mínimo/); assert.match(S.validarTurno("08:00", "14:01"), /máximo/);
+  assert.deepEqual([d.total, d.taxaMp, d.promotor, d.comissao, d.app], [20000, 1000, 14250, 4750, 4750], "meio indefinido = 5% e Bronze 25%"); assert.equal(d.promotor + d.app + d.taxaMp, d.total);
+  const pix = S.calcularDiaria(S.PADRAO, "bronze", 0, { meio: "pix" }); assert.deepEqual([pix.taxaMp, pix.promotor], [198, 14852]);
+  const promo = S.calcularDiaria(S.PADRAO, "bronze", 0, { meio: "pix", semTaxa: true }); assert.deepEqual([promo.comissao, promo.promotor], [0, 19802]);
+  for (const [e, s] of [["08:00", "12:00"], ["08:00", "15:00"]]) assert.equal(S.validarTurno(e, s), "");
+  assert.match(S.validarTurno("08:00", "11:59"), /mínimo/); assert.match(S.validarTurno("08:00", "15:01"), /máximo/);
 });
 t("o cliente não consegue definir o preço do pedido", async () => {
   await lojaComCartao();
   const r = await chamar("POST", "/criarPedido", { token: "lojaA", body: { loja: "Mercado A — Rua 1", data: dia(2), entrada: "08:00", saida: "12:00", foco: "Mercearia", valor: 1, valorCentavos: 1, total: 1 } });
-  ok(r); assert.equal(r.json.total, 20000); const p = await get("solicitacoes", r.json.id); assert.equal(p.valorPromotorCentavos, 15000);
+  ok(r); assert.equal(r.json.total, 20000); const p = await get("solicitacoes", r.json.id); assert.equal(p.valorPromotorCentavos, 14250);   // piso: Bronze, taxa MP estimada em 5%
 });
-t("pagamento aprovado credita R$150 (carência) + R$50 plataforma, de forma idempotente", async () => {
+t("pagamento aprovado credita o líquido do promotor (carência) e é idempotente; 1º turno = comissão 0%", async () => {
   const sid = await cenarioPago();
-  assert.deepEqual(await get("carteiras", "prom1").then((c) => [c.pendenteCentavos, c.disponivelCentavos]), [15000, 0]);
-  assert.equal((await get("carteiras", "PLATAFORMA")).disponivelCentavos, 5000);
+  assert.deepEqual(await get("carteiras", "prom1").then((c) => [c.pendenteCentavos, c.disponivelCentavos]), [LIQ, 0]);   // cartão 4,98% e 1º turno (comissão 0%)
+  assert.equal((await get("carteiras", "PLATAFORMA"))?.disponivelCentavos ?? 0, 0);
   ok(await pagar(sid)); ok(await pagar(sid));                                            // repetição (webhook + retorno)
-  assert.equal((await get("carteiras", "prom1")).pendenteCentavos, 15000, "crédito duplicado!");
+  assert.equal((await get("carteiras", "prom1")).pendenteCentavos, LIQ, "crédito duplicado!");
   const n = await get("notas", (await get("solicitacoes", sid)).notaId); assert.match(n.prestador.documento, /^\*\*\*\./, "CPF na nota deve estar mascarado");
 });
 t("valor/moeda/referência divergentes do Mercado Pago são recusados", async () => {
@@ -89,24 +90,25 @@ t("valor/moeda/referência divergentes do Mercado Pago são recusados", async ()
   falha(await pagar(sid, { external_reference: "outro" }), 400, "pagamento-invalido");
   assert.equal((await get("solicitacoes", sid)).status, "aceita");
 });
+const LIQ = 19004;   // R$ 200 − 4,98% (cartão à vista, pgMP padrão) com comissão 0% nos 2 primeiros turnos
 t("carência: saldo pendente → disponível só depois de LIBERACAO_DIAS; saque com todas as travas", async () => {
   await cenarioPago();
-  let r = await chamar("GET", "/carteira", { token: "prom1" }); assert.deepEqual([r.json.pendenteCentavos, r.json.disponivelCentavos], [15000, 0]);
+  let r = await chamar("GET", "/carteira", { token: "prom1" }); assert.deepEqual([r.json.pendenteCentavos, r.json.disponivelCentavos], [LIQ, 0]);
   falha(await chamar("POST", "/carteira/saque", { token: "prom1", body: { valorCentavos: 5000 } }), 409, "saldo-insuficiente");
   E.avancar((C.LIBERACAO_DIAS + 1) * DIA);
-  r = await chamar("GET", "/carteira", { token: "prom1" }); assert.deepEqual([r.json.pendenteCentavos, r.json.disponivelCentavos], [0, 15000]);
+  r = await chamar("GET", "/carteira", { token: "prom1" }); assert.deepEqual([r.json.pendenteCentavos, r.json.disponivelCentavos], [0, LIQ]);
   falha(await chamar("POST", "/carteira/saque", { token: "prom1", body: { valorCentavos: 100 } }), 400, "saque-minimo");
-  falha(await chamar("POST", "/carteira/saque", { token: "prom1", body: { valorCentavos: 16000 } }), 409, "saldo-insuficiente");
+  falha(await chamar("POST", "/carteira/saque", { token: "prom1", body: { valorCentavos: LIQ + 1 } }), 409, "saldo-insuficiente");
   E.tokens.prom1.auth_time = Math.floor(E.clock.now / 1000) - 3600;                      // login antigo
   falha(await chamar("POST", "/carteira/saque", { token: "prom1", body: { valorCentavos: 5000 } }), 401, "reautenticar");
   E.tokens.prom1.auth_time = undefined;
   const s = await chamar("POST", "/carteira/saque", { token: "prom1", body: { valorCentavos: 5000 } }); ok(s);
-  assert.equal((await get("carteiras", "prom1")).disponivelCentavos, 10000);
+  assert.equal((await get("carteiras", "prom1")).disponivelCentavos, LIQ - 5000);
   // admin paga um, rejeita outro (devolve)
   ok(await chamar("POST", `/admin/saques/${s.json.id}/rejeitar`, { token: "adm", body: { motivo: "teste" } }));
-  assert.equal((await get("carteiras", "prom1")).disponivelCentavos, 15000);
+  assert.equal((await get("carteiras", "prom1")).disponivelCentavos, LIQ);
   falha(await chamar("POST", `/admin/saques/${s.json.id}/pagar`, { token: "adm", body: { comprovante: "E2E123" } }), 409, "saque-resolvido");
-  const s2 = await chamar("POST", "/carteira/saque", { token: "prom1", body: { valorCentavos: 15000 } }); ok(s2);
+  const s2 = await chamar("POST", "/carteira/saque", { token: "prom1", body: { valorCentavos: LIQ } }); ok(s2);
   ok(await chamar("POST", `/admin/saques/${s2.json.id}/pagar`, { token: "adm", body: { comprovante: "E2E456" } }));
   const c = await chamar("GET", "/admin/conciliacao", { token: "adm" }); assert.equal(c.json.ok, true, JSON.stringify(c.json.divergencias));
 });
@@ -116,23 +118,23 @@ t("Pix recém-alterado trava saques por 24h", async () => {
   falha(await chamar("POST", "/carteira/saque", { token: "prom1", body: { valorCentavos: 5000 } }), 403, "pix-recente");
   const p = await get("profissionais_privado", "prom1"); assert.ok(!JSON.stringify(p).includes("novo@pix.com"), "Pix em texto puro!");
 });
-t("estorno antes da liberação desfaz R$150 e R$50 e a conciliação fecha", async () => {
+t("estorno antes da liberação desfaz o crédito (e a comissão, se houver) e a conciliação fecha", async () => {
   const sid = await cenarioPago();
   mpMock({ "POST /v1/payments/777/refunds": { id: 5 }, "GET /v1/payments/777": pgMP(sid) });
   falha(await chamar("POST", `/admin/pedidos/${sid}/estornar`, { token: "prom1", body: { motivo: "x ok ok" } }), 403, "sem-permissao");
   ok(await chamar("POST", `/admin/pedidos/${sid}/estornar`, { token: "adm", body: { motivo: "Serviço não prestado" } }));
   assert.deepEqual(await get("carteiras", "prom1").then((c) => [c.pendenteCentavos, c.disponivelCentavos]), [0, 0]);
-  assert.equal((await get("carteiras", "PLATAFORMA")).disponivelCentavos, 0);
+  assert.equal((await get("carteiras", "PLATAFORMA"))?.disponivelCentavos ?? 0, 0);
   assert.equal((await get("solicitacoes", sid)).status, "estornada"); assert.equal((await get("notas", (await get("solicitacoes", sid)).notaId)).status, "cancelada");
   const r2 = await chamar("POST", `/admin/pedidos/${sid}/estornar`, { token: "adm", body: { motivo: "repetido ok" } }); assert.equal(r2.json.jaEstornado, true);
   const c = await chamar("GET", "/admin/conciliacao", { token: "adm" }); assert.equal(c.json.ok, true, JSON.stringify(c.json.divergencias)); assert.equal(c.json.totais.diferencaCentavos, 0);
 });
 t("estorno depois do saque deixa a carteira negativa (sinalizada) e continua conciliado", async () => {
   const sid = await cenarioPago(); E.avancar(3 * DIA);
-  ok(await chamar("GET", "/carteira", { token: "prom1" })); ok(await chamar("POST", "/carteira/saque", { token: "prom1", body: { valorCentavos: 15000 } }));
+  ok(await chamar("GET", "/carteira", { token: "prom1" })); ok(await chamar("POST", "/carteira/saque", { token: "prom1", body: { valorCentavos: LIQ } }));
   mpMock({ "POST /v1/payments/777/refunds": { id: 5 } });
   const r = await chamar("POST", `/admin/pedidos/${sid}/estornar`, { token: "adm", body: { motivo: "Chargeback antecipado" } }); ok(r); assert.equal(r.json.saldoNegativo, true);
-  assert.equal((await get("carteiras", "prom1")).disponivelCentavos, -15000);
+  assert.equal((await get("carteiras", "prom1")).disponivelCentavos, -LIQ);
   const c = await chamar("GET", "/admin/conciliacao", { token: "adm" }); assert.equal(c.json.ok, true); assert.ok(c.json.divergencias.some((d) => d.tipo === "saldo_negativo" && d.informativo));
 });
 t("webhook: assinatura inválida 401; válida processa; reembolso estorna", async () => {
@@ -143,7 +145,7 @@ t("webhook: assinatura inválida 401; válida processa; reembolso estorna", asyn
   falha(await hook({ "x-request-id": "r1", "x-signature": "ts=1,v1=00" }), 401, "assinatura-invalida");
   falha(await hook({}), 401, "assinatura-invalida");
   ok(await hook({ "x-request-id": "r1", "x-signature": assinar("777", "r1", "123") })); ok(await hook({ "x-request-id": "r1", "x-signature": assinar("777", "r1", "123") }));
-  assert.equal((await get("solicitacoes", sid)).status, "paga"); assert.equal((await get("carteiras", "prom1")).pendenteCentavos, 15000);
+  assert.equal((await get("solicitacoes", sid)).status, "paga"); assert.equal((await get("carteiras", "prom1")).pendenteCentavos, LIQ);
   mpMock({ "GET /v1/payments/777": pgMP(sid, { status: "refunded" }) });
   ok(await hook({ "x-request-id": "r2", "x-signature": assinar("777", "r2", "124") }));
   assert.equal((await get("pagamentos_internos", sid)).status, "estornado"); assert.equal((await get("carteiras", "prom1")).pendenteCentavos, 0);
@@ -156,7 +158,7 @@ t("CSV: injeção de fórmula neutralizada, valores negativos preservados, escop
   await cenarioPago(); await set("solicitacoes", "x", { uid: "lojaA", status: "paga", loja: "=HYPERLINK(\"http://x\")", data: dia(1), foco: "Mercearia", promotorNome: "@evil" });
   const r = await chamar("GET", "/loja/exportar.csv", { token: "lojaA" }); ok(r); assert.ok(r.texto.includes("'=HYPERLINK") && r.texto.includes("'@evil")); assert.equal(r.h["Content-Type"], "text/csv; charset=utf-8");
   falha(await chamar("GET", "/loja/exportar.csv", { token: "prom1" }), 403, "sem-permissao");
-  const a = await chamar("GET", "/admin/exportar/lancamentos.csv", { token: "adm" }); ok(a); assert.ok(a.texto.includes("150,00") && a.texto.includes("50,00"));
+  const a = await chamar("GET", "/admin/exportar/lancamentos.csv", { token: "adm" }); ok(a); assert.ok(a.texto.includes("190,04"));
   falha(await chamar("GET", "/admin/exportar/lancamentos.csv", { token: "lojaA" }), 403, "sem-permissao");
 });
 
@@ -186,7 +188,10 @@ t("cadastro: adulto 18+ dispensa responsável; CPF inválido/duplicado; papéis 
   falha(await chamar("POST", "/cadastro/promotor", { token: "novo2", body: { termos: true, nascimento: "1991-03-04", cpf: cpf(0) } }), 409, "cpf-duplicado");
   falha(await chamar("POST", "/cadastro/promotor", { token: "lojaA", body: { termos: true, nascimento: "1990-03-04", cpf: cpf(2) } }), 409, "papel-conflito");
   falha(await chamar("POST", "/cadastro/loja", { token: "prom1", body: { termos: true } }), 409, "papel-conflito");
-  ok(await chamar("POST", "/cadastro/loja", { token: "novo2", body: { termos: true } })); assert.equal(E.claimsStore.novo2.role, "loja");
+  falha(await chamar("POST", "/cadastro/loja", { token: "novo2", body: { termos: true } }), 400, "dados-invalidos");   // loja nova exige razão social + CNPJ
+  falha(await chamar("POST", "/cadastro/loja", { token: "novo2", body: { termos: true, razaoSocial: "Mercado Teste Ltda", cnpj: "11.222.333/0001-82" } }), 400, "cnpj-invalido");
+  falha(await chamar("POST", "/cadastro/loja", { token: "novo2", body: { termos: true, razaoSocial: "Mercado Teste Ltda", cnpj: "123" } }), 400, "cnpj-invalido");
+  ok(await chamar("POST", "/cadastro/loja", { token: "novo2", body: { termos: true, razaoSocial: "Mercado Teste Ltda", cnpj: "11.222.333/0001-81" } })); { const c = await get("contratantes", "novo2"); assert.deepEqual([c.razaoSocial, c.documento], ["Mercado Teste Ltda", "11222333000181"]); } assert.equal(E.claimsStore.novo2.role, "loja");
 });
 t("data de nascimento e CPF ficam travados (não dá para 'rejuvenescer' a conta)", async () => {
   await semear({ nascimento: "1995-05-20" });
@@ -585,7 +590,7 @@ const salvarTaxas = (corpo = NOVAS, token = "adm") => chamar("PUT", "/admin/taxa
 
 t("taxas: sem nada configurado o app recebe o padrão 200/50/150 sem precisar de login", async () => {
   const r = await chamar("GET", "/config/taxas"); ok(r);
-  assert.deepEqual(r.json, { diariaCentavos: 20000, comissaoCentavos: 5000, repasseCentavos: 15000, taxaFixaCentavos: 0, horasMin: 4, horasMax: 6, maxSemana: 3, versao: 0 });
+  assert.deepEqual(r.json, { diariaCentavos: 20000, comissaoCentavos: 5000, repasseCentavos: 15000, taxaFixaCentavos: 0, horasMin: 4, horasMax: 7, maxSemana: 3, versao: 0 });
 });
 t("taxas: só o admin lê os metadados e só o admin altera (sem login 401, loja/promotor 403)", async () => {
   falha(await chamar("GET", "/admin/taxas"), 401, "nao-autenticado");
@@ -641,8 +646,8 @@ t("taxas: criarPedido usa a diária, a taxa fixa e a duração NOVAS (o pedido n
   const r = await chamar("POST", "/criarPedido", { token: "lojaA", body }); ok(r, "2 h agora é válido");
   assert.deepEqual(r.json, { id: r.json.id, valor: 25000, taxaFixa: 500, total: 25500 });
   const sp = (await get("pagamentos_internos", r.json.id)).split;
-  assert.deepEqual([sp.total, sp.promotor, sp.app, sp.versaoTaxas], [25500, 20000, 5500, 1]); assert.equal(sp.promotor + sp.app, sp.total);
-  assert.equal((await get("solicitacoes", r.json.id)).valorPromotorCentavos, 20000, "o promotor vê o repasse novo");
+  assert.deepEqual([sp.total, sp.versaoTaxas], [25500, 1]); assert.equal(sp.promotor + sp.app + sp.taxaMp, sp.total);
+  assert.equal((await get("solicitacoes", r.json.id)).valorPromotorCentavos, sp.promotor, "o promotor vê o repasse novo"); assert.ok(sp.promotor > 14250);
   const longo = await chamar("POST", "/criarPedido", { token: "lojaA", body: { ...body, saida: "17:00" } }); falha(longo, 400, "turno-invalido"); assert.match(longo.json.erro, /máximo 8 horas/);
 });
 t("taxas: preço congelado no pedido — o que já foi criado paga/repassa o valor antigo; o novo, o novo", async () => {
@@ -650,12 +655,12 @@ t("taxas: preço congelado no pedido — o que já foi criado paga/repassa o val
   const antigo = await pedido(); ok(await chamar("POST", "/aceitarTurno", { token: "prom1", body: { solicitacaoId: antigo } }));
   ok(await salvarTaxas({ ...NOVAS, taxaFixaCentavos: 0, horasMin: 4, horasMax: 6 }));                     // 250/50/200 depois do aceite
   ok(await pagar(antigo)); const a = (await get("pagamentos_internos", antigo)).split;                    // MP cobra R$ 200 (valor visto pela loja)
-  assert.deepEqual([a.total, a.promotor, a.app], [20000, 15000, 5000]);
+  assert.equal(a.total, 20000); assert.equal(a.promotor + a.app + a.taxaMp, 20000); assert.equal(a.promotor, 19004, "valor antigo: R$ 200 − 4,98% (1º turno, comissão 0%)");
   const novo = await pedido({ data: dia(3) }); ok(await chamar("POST", "/aceitarTurno", { token: "prom1", body: { solicitacaoId: novo } }));
   falha(await pagar(novo), 400, "valor-divergente");                                                      // R$ 200 não paga um pedido de R$ 250
   ok(await pagar(novo, { transaction_amount: 250, id: 777 })); const n = (await get("pagamentos_internos", novo)).split;
-  assert.deepEqual([n.total, n.promotor, n.app], [25000, 20000, 5000]);
-  assert.equal((await get("carteiras", "prom1")).pendenteCentavos, 15000 + 20000, "cada crédito segue o split congelado do seu pedido");
+  assert.equal(n.total, 25000); assert.equal(n.promotor + n.app + n.taxaMp, 25000); assert.ok(n.promotor > a.promotor);
+  assert.equal((await get("carteiras", "prom1")).pendenteCentavos, a.promotor + n.promotor, "cada crédito segue o split congelado do seu pedido");
 });
 t("taxas: o limite semanal por loja vem do banco (3 → 1 muda o aceite na hora)", async () => {
   await semear({ treinado: true });

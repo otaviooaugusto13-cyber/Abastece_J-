@@ -7,15 +7,23 @@
 // Estes números são só o PADRÃO: semente inicial e plano B offline do app. Quem manda de verdade é o painel admin
 // (Configurações → Taxas da plataforma), que grava em configuracoes/taxas no Firestore; o app busca em GET /config/taxas
 // (taxas.js) e o servidor lê do banco (server/lib/taxas.js). Mudar valores NÃO exige editar código nem reiniciar.
-// Padrão atual (centavos): loja paga R$ 200,00 = comissão R$ 50,00 + repasse R$ 150,00 (150/200 = 75%, não 80%).
-// `npm test` ainda confere que este padrão é idêntico ao de server/split.js.
+// Padrão atual (centavos): loja paga R$ 200,00. Cálculo (modelo v2, ver server/split.js): 1º desconta a taxa do Mercado Pago sobre o bruto
+// (Pix 0,99% · cartão à vista 4,98% · 5% enquanto o meio não é conhecido) e 2º aplica a comissão da plataforma sobre o que restou
+// (2 primeiros turnos 0% · Bronze 25% · Prata 20% · Ouro 15% · Platina 10%). comissaoCentavos/repasseCentavos abaixo são só a base nominal do Bronze (25% de R$ 200).
+// `npm test` confere que este padrão é idêntico ao de server/split.js.
 export const VALOR_DIARIA_CENTAVOS = 20000;
 export const COMISSAO_PLATAFORMA_CENTAVOS = 5000;
 export const REPASSE_PROFISSIONAL_CENTAVOS = 15000;
 export const TAXA_FIXA_CENTAVOS = 0;                 // sem taxa extra para a loja
 export const HORAS_MIN_TURNO = 4;                    // suposição de negócio: ajuste aqui e em server/split.js
-export const HORAS_MAX_TURNO = 6;                    // limite estrito por turno
+export const HORAS_MAX_TURNO = 7;                    // limite estrito por turno (turnos de 4 a 7 horas)
 export const MAX_VEZES_SEMANA_LOJA = 3;              // máx. de turnos do mesmo promotor na mesma loja por semana
+
+// ---- Taxas do Mercado Pago e turnos promocionais (espelho de server/split.js; `npm test` falha se divergirem) ----
+// Em pontos-base (1 = 0,01%): Pix 0,99% · cartão de crédito à vista 4,98% · fallback conservador de 5% quando o meio ainda não está definido.
+export const TURNOS_SEM_TAXA = 2;                    // os 2 primeiros turnos do promotor: comissão 0% (taxa zero promocional)
+export const MP_TAXAS_BPS = Object.freeze({ pix: 99, cartao: 498, cartao_14d: 448, cartao_30d: 399, indefinido: 500 });   // 14d/30d: só referência
+export const MP_FALLBACK_BPS = MP_TAXAS_BPS.indefinido;
 
 // ---- Níveis de confiabilidade (espelho de server/split.js; `npm test` falha se divergirem) ----
 // Bronze (início) 25% · Prata (30 chamados) 20% · Ouro (+60) 15% · Platina (+100) 10% de comissão da plataforma.
@@ -31,6 +39,9 @@ export const NIVEIS = NIVEIS_BASE.map((n, i) => ({ ...n, minConcluidos: CHAMADOS
 // ---- Geofencing / reputação / ruptura (o servidor decide; aqui só para exibir) ----
 export const GEO_RAIO_METROS = 100;
 export const CANCELAMENTO_TARDIO_HORAS = 12;                // espelho de server/lib/config.js
+export const MULTAS_CENTAVOS = Object.freeze({ desistencia_tardia: 3000, falta_promotor: 5000, cancelamento_tardio_loja: 4000, falta_loja: 5000 });   // espelho de server/lib/config.js
+export const LIBERACAO_DIAS = 2;                            // carência até o saldo ficar sacável (espelho de server/lib/config.js; o servidor lê LIBERACAO_DIAS do ambiente)
+export const MP_OAUTH_VALIDADE_MESES = 6;                   // validade do token OAuth do Mercado Pago do promotor (depois disso é preciso vincular de novo)
 export const VIDAS_MAX = 3;
 export const BONUS_RUPTURA_CENTAVOS = [2000, 3000, 5000];   // espelho de server/lib/config.js → RUPTURA.BONUS_OPCOES_CENTAVOS
 export const FCM_VAPID_KEY = "";                            // Firebase Console → Configurações → Cloud Messaging → Certificados push da Web. Vazio = sem push com o app fechado.
@@ -61,6 +72,14 @@ export const EMPRESA = {
     cidade: "Itapira / SP",
     email: "otaviooaugusto13@gmail.com"
 };
+
+// ---- DADOS A PREENCHER ANTES DO LANÇAMENTO --------------------
+// Aparecem na landing (rodapé, FAQ), na Política de Privacidade e nos Termos. Enquanto o valor começar com "{{", o texto mostra o marcador para ninguém esquecer.
+export const CNPJ_EMPRESA = "{{CNPJ_EMPRESA}}";                                  // ex.: "12.345.678/0001-90" (o EMPRESA.cnpj acima é usado só na nota; mantenha os dois iguais)
+export const REGIAO_ATENDIMENTO = ["{{CIDADES_ATENDIDAS_NO_LANCAMENTO}}"];       // ex.: ["Itapira/SP", "Mogi Guaçu/SP"]
+export const TREINAMENTO_TEMPO_MEDIO = "{{TEMPO_MEDIO_TREINAMENTO}}";            // ex.: "cerca de 40 minutos por categoria"
+export const EMAIL_PRIVACIDADE = EMPRESA.email;                                  // canal do encarregado (DPO) / pedidos de titulares da LGPD
+export const marcadorPendente = (v) => String(v || "").includes("{{");
 
 // ---- Contato / suporte -------------------------------------
 export const WHATSAPP_SUPORTE = "551995350637"; // só dígitos, com 55 + DDD

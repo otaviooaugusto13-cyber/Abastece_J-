@@ -2,13 +2,17 @@
 // REGRAS FINANCEIRAS DO SERVIDOR — é ela que vale de verdade.
 // Deve ser idêntica a config.js/core.js (test/split.test.js confere).
 //
-// Modelo "diária" (por turno, valores em CENTAVOS inteiros):
-//   Loja paga                 = R$ 200,00  (VALOR_DIARIA_CENTAVOS)
-//   Comissão da plataforma    = R$  50,00  (retida automaticamente)
-//   Repasse ao profissional   = R$ 150,00  (cai na carteira digital)
+// Modelo "diária" v2 (por turno, valores em CENTAVOS inteiros). ORDEM OBRIGATÓRIA DO CÁLCULO:
+//   1) Loja paga                = R$ 200,00  (bruto, igual para todos os níveis e meios de pagamento)
+//   2) Taxa do Mercado Pago     = bruto × taxa do meio (Pix 0,99% · cartão à vista 4,98% · meio ainda indefinido: 5%)
+//   3) Líquido MP               = bruto − taxa MP
+//   4) Comissão da plataforma   = líquido MP × % do nível (2 primeiros turnos 0% · Bronze 25% · Prata 20% · Ouro 15% · Platina 10%)
+//   5) Líquido do promotor      = líquido MP − comissão   (arredondado para o centavo mais próximo; a sobra fica na comissão)
+//   Invariante: promotor + comissão + taxa MP + taxa fixa = total pago pela loja (nada some, nada sobra).
 //
-// ATENÇÃO: R$ 150 sobre R$ 200 é 75%, não 80%. Os VALORES em reais são a
-// fonte da verdade; a porcentagem é apenas derivada (PCT_REPASSE).
+// O % do Bronze vem das taxas (comissaoCentavos ÷ diariaCentavos = 25% no padrão) e os demais níveis escalam
+// proporcionalmente (Prata = 20/25 etc.); assim o admin continua podendo ajustar a comissão sem mexer no código.
+// Estes números também aparecem na landing, no simulador, na oferta do promotor e nos Termos (core.js + config.js espelham este arquivo; `npm test` confere).
 //
 // DINÂMICO: os valores abaixo são apenas o PADRÃO (semente inicial e referência dos testes).
 // Em produção quem manda é o documento `configuracoes/taxas` no Firestore, editado pelo admin
@@ -20,7 +24,7 @@ const PADRAO = Object.freeze({
   repasseCentavos: 15000,     // vai para a carteira do profissional
   taxaFixaCentavos: 0,        // não há taxa adicional para a loja neste modelo
   horasMin: 4,                // diária: turno mínimo
-  horasMax: 6,                // limite estrito por turno
+  horasMax: 7,                // limite estrito por turno (turnos de 4 a 7 horas)
   maxSemana: 3,               // máx. de turnos do mesmo promotor na mesma loja por semana
   versao: 0
 });
@@ -96,6 +100,19 @@ const nivelPorId = (id) => NIVEIS.find((n) => n.id === id) || NIVEIS[0];
 const indiceNivel = (id) => Math.max(0, NIVEIS.findIndex((n) => n.id === id));
 /** Maior nível cujo mínimo de chamados concluídos já foi atingido. */
 const nivelPorConcluidos = (n) => { const c = Math.max(0, Math.floor(Number(n) || 0)); return [...NIVEIS].reverse().find((x) => c >= x.minConcluidos); };
+// ---------- Taxas do Mercado Pago e turnos promocionais (FONTE ÚNICA; core.js/config.js espelham) ----------
+// Em pontos-base (1 bps = 0,01%): Pix 0,99% = 99 · cartão de crédito à vista 4,98% = 498 · fallback conservador (meio ainda indefinido) 5% = 500.
+const TURNOS_SEM_TAXA = 2;                                    // os 2 primeiros turnos do promotor têm comissão 0% (taxa zero promocional)
+const MP_TAXAS_BPS = Object.freeze({ pix: 99, cartao: 498, cartao_14d: 448, cartao_30d: 399, indefinido: 500 });   // 14d/30d: só referência
+const MP_FALLBACK_BPS = MP_TAXAS_BPS.indefinido;
+/** Meio de pagamento a partir do `payment_type_id` do Mercado Pago (ou do rótulo interno). Qualquer outro valor → "indefinido" (fallback de 5%). */
+function meioDePagamento(m) {
+  const x = String(m || "").toLowerCase();
+  if (x === "pix" || x === "bank_transfer") return "pix";
+  if (x === "cartao" || x === "credit_card") return "cartao";
+  return "indefinido";
+}
+
 /**
  * Comissão da plataforma, em centavos, para um nível. O Bronze é a comissão vigente das taxas (editável pelo admin);
  * os demais níveis escalam proporcionalmente (Prata = 20/25 da comissão do Bronze etc.). Com o padrão (R$ 200 / R$ 50),
@@ -104,29 +121,43 @@ const nivelPorConcluidos = (n) => { const c = Math.max(0, Math.floor(Number(n) |
 const comissaoDoNivel = (id, cfg = PADRAO) => Math.round((cfg.comissaoCentavos * nivelPorId(id).comissaoPct) / NIVEIS[0].comissaoPct);
 if (comissaoDoNivel("bronze") !== COMISSAO_PLATAFORMA_CENTAVOS) throw new Error("Configuração inconsistente: a comissão do Bronze deve ser igual à comissão padrão.");
 
+/** Comissão da plataforma em pontos-base (2500 = 25%) para um nível, sobre o líquido do Mercado Pago. `semTaxa` = turno promocional (0%). */
+const bpsComissao = (id, cfg = PADRAO, semTaxa = false) => semTaxa ? 0 : Math.round((cfg.comissaoCentavos * 10000 * nivelPorId(id).comissaoPct) / (cfg.diariaCentavos * NIVEIS[0].comissaoPct));
+
 /**
- * Divisão da diária. Sempre inteiros; comissão + repasse === diária (nada some, nada sobra).
- * `cfg` = taxas vigentes (padrão se omitido). `nivel`: define a comissão da plataforma. `bonusCentavos`: bônus de urgência
- * (chamado relâmpago) pago pela loja e repassado INTEGRALMENTE ao profissional (a comissão incide só sobre a diária).
+ * Divisão da diária (modelo v2). Sempre inteiros; promotor + comissão + taxa MP + taxa fixa === total.
+ * `cfg` = taxas vigentes (padrão se omitido). `nivel` define o % da comissão. `bonusCentavos`: bônus de urgência (chamado relâmpago) pago
+ * pela loja e repassado INTEGRALMENTE ao profissional (a comissão e a taxa MP incidem só sobre a diária).
+ * `opts.meio`: "pix" | "cartao" | "indefinido" (ou o payment_type_id do MP) · `opts.semTaxa`: um dos 2 primeiros turnos (comissão 0%).
  */
-function calcularDiaria(cfg = PADRAO, nivel = "bronze", bonusCentavos = 0) {
+function calcularDiaria(cfg = PADRAO, nivel = "bronze", bonusCentavos = 0, opts = {}) {
   const { diariaCentavos: valor, comissaoCentavos: comissaoBase, repasseCentavos: repasseBase, taxaFixaCentavos: taxaFixa } = cfg;
   if (comissaoBase + repasseBase !== valor) throw new Error("Configuração financeira inconsistente: comissão + repasse deve ser igual à diária.");
   const bonus = Number.isInteger(bonusCentavos) && bonusCentavos > 0 ? bonusCentavos : 0;
-  const n = nivelPorId(nivel), comissao = comissaoDoNivel(n.id, cfg);
+  const n = nivelPorId(nivel), meio = meioDePagamento(opts.meio), semTaxa = opts.semTaxa === true;
+  const mpBps = MP_TAXAS_BPS[meio], taxaMp = Math.round((valor * mpBps) / 10000);          // 1) taxa do Mercado Pago sobre o bruto
+  const liquidoMp = valor - taxaMp;                                                           // 2) líquido após o MP
+  const cBps = bpsComissao(n.id, cfg, semTaxa);
+  const liquidoPromotor = Math.floor((liquidoMp * (10000 - cBps) * 2 + 10000) / 20000);       // 3) líquido do promotor (arredonda meio centavo para cima)
+  const comissao = liquidoMp - liquidoPromotor;                                               //    comissão da plataforma = o que sobra do líquido MP
   return {
     valor,
-    promotor: valor - comissao + bonus,
+    promotor: liquidoPromotor + bonus,
     comissao,
     royalty: comissao,                 // alias de compatibilidade
     taxaFixa,
-    app: comissao + taxaFixa,
+    taxaMp,
+    taxaMpBps: mpBps,
+    meio,
+    app: comissao + taxaFixa,          // receita da plataforma (NÃO inclui a taxa do Mercado Pago, que fica com o MP)
     total: valor + taxaFixa + bonus,
-    pct: (comissao * 100) / valor,
+    pct: cBps / 100,                   // % da comissão sobre o líquido do MP (25, 20, 15, 10 ou 0)
     bonus,
     nivel: n.id,
-    comissaoBase,                      // comissão do Bronze nas taxas vigentes (permite reconstruir as taxas congeladas a partir do split)
-    modelo: "diaria-v1",
+    semTaxa,
+    liquidoMp,
+    comissaoBase,                      // comissão nominal do Bronze nas taxas vigentes (permite reconstruir as taxas congeladas a partir do split)
+    modelo: "diaria-v2",
     versaoTaxas: cfg.versao || 0       // qual versão das taxas gerou este split (rastreabilidade)
   };
 }
@@ -146,7 +177,8 @@ function cfgDoSplit(sp) {
 function calcularTurno(minutos, cfg = PADRAO) {
   const m = Math.round(minutos);
   if (!Number.isInteger(m) || m <= 0) throw new Error("duração inválida");
-  return { ...calcularDiaria(cfg), minutos: m, horas: m / 60, liquidoPromotor: cfg.repasseCentavos };
+  const d = calcularDiaria(cfg);
+  return { ...d, minutos: m, horas: m / 60, liquidoPromotor: d.promotor };
 }
 
 /** "" se o horário é válido; senão a mensagem de erro. */
@@ -175,7 +207,8 @@ function vezesNaSemana(historico, lojaUid, dataIso, ignorarId = "") {
 
 module.exports = {
   PADRAO, LIMITES, validarTaxas,
-  CHAMADOS_PARA_SUBIR, NIVEIS, nivelPorId, indiceNivel, nivelPorConcluidos, comissaoDoNivel, cfgDoSplit,
+  CHAMADOS_PARA_SUBIR, NIVEIS, nivelPorId, indiceNivel, nivelPorConcluidos, comissaoDoNivel, bpsComissao, cfgDoSplit,
+  TURNOS_SEM_TAXA, MP_TAXAS_BPS, MP_FALLBACK_BPS, meioDePagamento,
   VALOR_DIARIA_CENTAVOS, COMISSAO_PLATAFORMA_CENTAVOS, REPASSE_PROFISSIONAL_CENTAVOS, TAXA_FIXA_CENTAVOS,
   HORAS_MIN_TURNO, HORAS_MAX_TURNO, MAX_VEZES_SEMANA_LOJA, STATUS_QUE_CONTAM, PCT_REPASSE, PCT_COMISSAO,
   minutosEntre, calcularDiaria, calcularTurno, validarTurno, limitesSemana, vezesNaSemana

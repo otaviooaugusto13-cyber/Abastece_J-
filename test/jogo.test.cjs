@@ -69,19 +69,19 @@ const testes = []; const t = (n, f) => testes.push([n, f]);
 // =================== NÍVEIS ===================
 t("níveis: limiares 30/90/190 e comissão 25/20/15/10% (R$ 50/40/30/20), sempre fechando em R$ 200", async () => {
   for (const [n, id] of [[0, "bronze"], [29, "bronze"], [30, "prata"], [89, "prata"], [90, "ouro"], [189, "ouro"], [190, "platina"], [999, "platina"]]) assert.equal(S.nivelPorConcluidos(n).id, id, `${n}`);
-  for (const [id, prom, com] of [["bronze", 15000, 5000], ["prata", 16000, 4000], ["ouro", 17000, 3000], ["platina", 18000, 2000]]) { const d = S.calcularDiaria(S.PADRAO, id); assert.deepEqual([d.promotor, d.comissao, d.total, d.promotor + d.app], [prom, com, 20000, 20000], id); }
-  const b = S.calcularDiaria(S.PADRAO, "ouro", 3000); assert.deepEqual([b.total, b.promotor, b.comissao], [23000, 20000, 3000]);   // bônus 100% do promotor
+  for (const [id, prom, com] of [["bronze", 14250, 4750], ["prata", 15200, 3800], ["ouro", 16150, 2850], ["platina", 17100, 1900]]) { const d = S.calcularDiaria(S.PADRAO, id); assert.deepEqual([d.promotor, d.comissao, d.total, d.promotor + d.app + d.taxaMp], [prom, com, 20000, 20000], id); }   // v2: taxa MP (5% fallback = 1000) primeiro, comissão sobre o restante
+  const b = S.calcularDiaria(S.PADRAO, "ouro", 3000); assert.deepEqual([b.total, b.promotor, b.comissao], [23000, 19150, 2850]);   // bônus 100% do promotor
 });
 t("o 30º chamado concluído (check-out) promove a Prata; o próximo turno já nasce com comissão de 20%", async () => {
   await semearPromotor(); await seedRep("prom1", { nivel: "bronze", concluidos: 29, nivelDesde: ts(Date.now()), atividadeRefEm: ts(Date.now()) });
   const s1 = await pedido(); await executarPelaApi(s1);
   const rep = await get("reputacao", "prom1"); assert.deepEqual([rep.concluidos, rep.nivel], [30, "prata"]);
-  assert.equal((await get("solicitacoes", s1)).valorPromotorCentavos, 15000, "o turno aceito como Bronze mantém a comissão do Bronze");
+  assert.equal((await get("solicitacoes", s1)).valorPromotorCentavos, 14250, "o turno aceito como Bronze mantém a comissão do Bronze");
   const s2 = await pedido({ entrada: "16:00", saida: "20:00" }); ok(await aceitar(s2));
-  const p = await get("solicitacoes", s2); assert.deepEqual([p.nivelAceite, p.comissaoPct, p.valorPromotorCentavos], ["prata", 20, 16000]);
+  const p = await get("solicitacoes", s2); assert.deepEqual([p.nivelAceite, p.comissaoPct, p.valorPromotorCentavos], ["prata", 20, 15200]);
   relogio("16:10"); ok(await checkin(s2)); avancarMin(125); ok(await checkout(s2));
   ok(await pagar(s2));
-  assert.equal((await get("carteiras", "prom1")).pendenteCentavos, 16000); assert.equal((await get("carteiras", "PLATAFORMA")).disponivelCentavos, 4000);
+  assert.equal((await get("carteiras", "prom1")).pendenteCentavos, 15203); assert.equal((await get("carteiras", "PLATAFORMA")).disponivelCentavos, 3801);   // pago no cartão: 4,98% MP primeiro (19004), depois 20% de comissão
   assert.equal((await get("solicitacoes_financeiro", s2)).total, 20000, "a loja paga o mesmo valor em qualquer nível");
   const c = await chamar("GET", "/admin/conciliacao", { token: "adm" }); assert.equal(c.json.ok, true, JSON.stringify(c.json.divergencias));
   const r = await chamar("GET", "/reputacao", { token: "prom1" }); ok(r); assert.deepEqual([r.json.nivel.id, r.json.proximo.id, r.json.proximo.faltam], ["prata", "ouro", 59]);
@@ -253,12 +253,12 @@ t("chamado relâmpago: bônus só nas opções, alcance por raio/categoria/habil
   falha(await chamar("POST", "/criarRuptura", { token: "lojaA", body: { ...base, bonusCentavos: 1234 } }), 400, "dados-invalidos");
   falha(await chamar("POST", "/criarRuptura", { token: "prom1", body: base }), 403, "sem-permissao");
   const r = await chamar("POST", "/criarRuptura", { token: "lojaA", body: base }); ok(r); assert.deepEqual([r.json.total, r.json.bonus, r.json.valor, r.json.destinatarios], [23000, 3000, 20000, 1]);   // prom2 longe (8 km), prom3 posição velha
-  const o = await get("solicitacoes", r.json.id); assert.deepEqual([o.tipo, o.urgente, o.status, o.exigeExecucao], ["ruptura", true, "aberta", true]); assert.equal(o.valorPromotorCentavos, 18000);
+  const o = await get("solicitacoes", r.json.id); assert.deepEqual([o.tipo, o.urgente, o.status, o.exigeExecucao], ["ruptura", true, "aberta", true]); assert.equal(o.valorPromotorCentavos, 17250);
   ok(await aceitar(r.json.id));
-  assert.equal((await get("solicitacoes", r.json.id)).valorPromotorCentavos, 18000);
+  assert.equal((await get("solicitacoes", r.json.id)).valorPromotorCentavos, 22000);   // 1º turno do promotor: comissão 0% (só a taxa MP estimada sai da diária)
   ok(await checkin(r.json.id)); falha(await checkout(r.json.id), 409, "permanencia-minima"); avancarMin(31); ok(await checkout(r.json.id));
   falha(await pagar(r.json.id, 200), 400, "valor-divergente"); ok(await pagar(r.json.id, 230));
-  assert.equal((await get("carteiras", "prom1")).pendenteCentavos, 18000); assert.equal((await get("carteiras", "PLATAFORMA")).disponivelCentavos, 5000);
+  assert.equal((await get("carteiras", "prom1")).pendenteCentavos, 22004); assert.equal((await get("carteiras", "PLATAFORMA"))?.disponivelCentavos || 0, 0);   // cartão 4,98% → 19004 + bônus 3000; sem comissão no turno promocional
   const c = await chamar("GET", "/admin/conciliacao", { token: "adm" }); assert.equal(c.json.ok, true, JSON.stringify(c.json.divergencias));
 });
 t("chamado relâmpago sem aceite expira em 30 min (sem multa) e não pode mais ser aceito", async () => {

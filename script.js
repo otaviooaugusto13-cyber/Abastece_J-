@@ -15,6 +15,7 @@ import "./presenca.js";                       // contador de usuários online (p
 import { ativarPush, desativarPush } from "./push.js";
 import { MP_PUBLIC_KEY } from "./config.js";
 import { iniciarTaxas } from "./taxas.js";
+import { ligarCamposLoja, exigirCamposLoja, pedirDadosLoja, dadosLojaSalvos, limparDadosLoja } from "./cadastro-loja.js";
 import { brl, calcularDiaria, calcularTurno, visaoLoja, validarTurno, minutosEntre, esc, TAXAS, fmtData, fmtDataHora, hojeLocal, mascaraDoc, mascaraTelefone, docValido, soDigitos, estaPago, valorCentavos, SETORES, textoTermos } from "./core.js";
 import { iniciar as iniciarJogo, pintarReputacao, abrirLocal, abrirRuptura, abrirAuditoria, temLocal, carregarMarcas } from "./loja-jogo.js";
 import { telaBanido, esconderBanido, animarPerdaVida } from "./gamificacao-ui.js";
@@ -65,13 +66,15 @@ const TXT_LOGIN = {
     criar: { titulo: "Cadastre sua loja", sub: "Peça um promotor em minutos, acompanhe ao vivo e pague com nota automática.", botao: "Criar conta com Google" }
 };
 const seletor = ligarSeletorDeModo({ textos: TXT_LOGIN });
-ligarLoginEmail({ modoAtual: () => seletor.atual() });
+ligarLoginEmail({ modoAtual: () => seletor.atual(), validarExtras: () => exigirCamposLoja() });   // criar conta de loja: exige razão social + CNPJ também no e-mail/senha
+ligarCamposLoja();
 const resetarLogin = () => { const b = $("btn-login"); delete b.dataset.ocupado; $("btn-login-txt").textContent = TXT_LOGIN[seletor.atual()].botao; seletor.atualizarBotao(); };
 $("link-termos").addEventListener("click", (e) => { e.preventDefault(); abrir("sheet-termos"); });
 let aguardandoTermos = false;                                          // clicou em "Criar conta" sem aceitar: abrimos os Termos e, ao aceitar, seguimos para o Google
 $("btn-aceitar-termos").addEventListener("click", () => { $("check-termos").checked = true; seletor.atualizarBotao(); fechar("sheet-termos"); if (aguardandoTermos) { aguardandoTermos = false; $("btn-login").click(); } });
 $("btn-login").addEventListener("click", async () => {
     const b = $("btn-login"), criando = seletor.atual() === "criar";
+    if (criando && !exigirCamposLoja()) return;                            // razão social + CNPJ antes de abrir o Google
     if (criando && !$("check-termos").checked) { aguardandoTermos = true; abrir("sheet-termos"); return; }
     gravarModo(seletor.atual()); gravarTermos(criando);                    // lembra a intenção (entrar × criar) até o fim do login
     b.dataset.ocupado = "1"; b.disabled = true; $("btn-login-txt").textContent = "Abrindo o Google…";
@@ -94,7 +97,7 @@ onAuthStateChanged(auth, async (u) => {
     if (!u) { parar(); pararSuporte(); perfil = {}; pedidos = []; tela("screen-login"); resetarLogin(); return; }
     if (precisaVerificarEmail(u)) { resetarLogin(); telaVerificarEmail({ email: u.email, trocarConta }); return; }   // e-mail/senha sem confirmação: o servidor só aceita e-mail verificado
     let seguiu = false;
-    try { seguiu = await carregarPerfil(u); } catch (e) { console.error(e); resetarLogin(); erro(e.code === "limite-requisicoes" || e.code === "termos-obrigatorios" || e.code === "dados-invalidos" ? e.message : "Não foi possível carregar seu cadastro. Tente novamente."); return; }   // reabilita o botão: antes ficava em "Abrindo o Google…" para sempre
+    try { seguiu = await carregarPerfil(u); } catch (e) { console.error(e); resetarLogin(); erro(e.code === "limite-requisicoes" || e.code === "termos-obrigatorios" || e.code === "dados-invalidos" || e.code === "cnpj-invalido" ? e.message : "Não foi possível carregar seu cadastro. Tente novamente."); return; }   // reabilita o botão: antes ficava em "Abrindo o Google…" para sempre
     if (!seguiu) { resetarLogin(); return; }                                    // tela de aviso/falha já está na tela; a sessão continua de pé
     ehTeste = await contaDeTeste(); $("btn-teste-reset").hidden = !ehTeste; $("cartao-teste-dica").hidden = !ehTeste;
     pintarPerfil(); iniciarFormulario(); tela("screen-main"); irParaInicio(); escutar(); limparGuarda(); iniciarSuporte(u);
@@ -136,8 +139,11 @@ async function carregarPerfil(u) {
     }
     if (r.estado === "cadastro") {
         if (!(await confirmarNovaConta(u))) return false;
-        try { await chamarFuncao("cadastro/loja", { termos: true }); await renovarToken(); gravarTermos(false); }
+        const dadosLoja = dadosLojaSalvos() || await pedirDadosLoja();   // normalmente já vieram do formulário; senão pergunta agora
+        if (!dadosLoja) { await trocarConta(); return false; }
+        try { await chamarFuncao("cadastro/loja", { termos: true, razaoSocial: dadosLoja.razaoSocial, cnpj: dadosLoja.cnpj }); await renovarToken(); gravarTermos(false); limparDadosLoja(); }
         catch (e) {
+            if (e.code === "cnpj-invalido" || e.code === "dados-invalidos") limparDadosLoja();   // dados rejeitados pelo servidor: a pessoa digita de novo
             if (e.code === "papel-conflito") { if (e.detalhe?.sugerido && irParaPainel(e.detalhe.sugerido, "loja")) return false; mostrarOutroPerfil({ perfis: [e.detalhe?.tem].filter(Boolean) }); return false; }
             throw e;
         }

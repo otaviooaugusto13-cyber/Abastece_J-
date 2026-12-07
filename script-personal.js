@@ -16,9 +16,10 @@ import { iniciarDocumento } from "./documento.js";
 import { deArquivo } from "./camera.js";
 import "./presenca.js";                       // contador de usuários online (painel de TI)
 import { ativarPush, desativarPush } from "./push.js";
-import { RAIO_KM_OFERTAS, LOCAL_MOVIMENTO_MIN_KM, ENEAGRAMA_TESTE_URL, ENEAGRAMA_TESTE_ORIGEM, WHATSAPP_SUPORTE, IDADE_MINIMA, MENOR_JANELA_INICIO, MENOR_JANELA_FIM, MENOR_SETORES_VEDADOS, NIVEIS } from "./config.js";
+import { RAIO_KM_OFERTAS, LOCAL_MOVIMENTO_MIN_KM, ENEAGRAMA_TESTE_URL, ENEAGRAMA_TESTE_ORIGEM, WHATSAPP_SUPORTE, IDADE_MINIMA, MENOR_JANELA_INICIO, MENOR_JANELA_FIM, MENOR_SETORES_VEDADOS, NIVEIS, TURNOS_SEM_TAXA, MP_TAXAS_BPS, LIBERACAO_DIAS } from "./config.js";
 import { iniciarTaxas } from "./taxas.js";
-import { brl, reaisParaCentavos, TAXAS, esc, fmtData, fmtDataHora, hojeLocal, mascaraCPF, mascaraTelefone, cpfValido, soDigitos, estaPago, valorPromotor, validarNascimento, limitesNascimento, SETORES, CATEGORIAS, categoriaDoSetor, textoTermos, calcularDiaria } from "./core.js";
+import { detalheFinanceiro, avisoMercadoPago } from "./oferta-financeiro.js";
+import { pctBps, brl, reaisParaCentavos, TAXAS, esc, fmtData, fmtDataHora, hojeLocal, mascaraCPF, mascaraTelefone, cpfValido, soDigitos, estaPago, valorPromotor, validarNascimento, limitesNascimento, SETORES, CATEGORIAS, categoriaDoSetor, textoTermos, calcularDiaria } from "./core.js";
 import { CIDADES, RAIO_KM, definirRaioKm, acharCidade, rotuloCidade, distanciaKm, cidadeMaisProxima, cidadeDaVaga, pontoDaVaga, contarPorCidade, filtrarPorRaio, fmtKm, rumoRad, observarPosicao } from "./geo.js";
 import { AREAS, AREA, ENEAGRAMA, INSTINTOS, MAX_EXPERIENCIAS, asasDoTipo, codigoEneagrama, lerCodigoEneagrama, eneagramaValido, normalizarExperiencias, gerarPerfil, pontuarOferta, ranquearOfertas } from "./perfil-inteligente.js";
 import { agruparCursos, statusCurso } from "./cursos.js";
@@ -43,9 +44,10 @@ const baseSite = () => location.origin + location.pathname.replace(/[^/]*$/, "")
 ligarBotaoSuporte({ contexto: "promotor", abrirChat: abrirSuporte, chatDisponivel });   // botão central + "Falar com o suporte" da Ajuda: WhatsApp OU chat interno
 /** Redesenha tudo que depende das taxas. Roda ao abrir e sempre que o admin muda algo (taxas.js). */
 function textosTaxas() {
-    const pct = (id) => String(Math.round(calcularDiaria(id).pct * 10) / 10).replace(".", ",");   // comissão do nível sobre a diária vigente
-    $("benef-split").textContent = `Taxa de ${pct("bronze")}% no Bronze, caindo até ${pct("platina")}% no Platina — quanto mais chamados, mais você ganha. Diária de ${brl(TAXAS.diariaCentavos)} (turnos de ${TAXAS.horasMin} a ${TAXAS.horasMax} horas), sem mensalidade`;
-    $("ajuda-split").textContent = `A diária é de ${brl(TAXAS.diariaCentavos)} e a taxa da plataforma depende do seu nível: ${NIVEIS.map((n) => `${n.nome} ${pct(n.id)}% (a partir de ${n.minConcluidos} chamados)`).join(", ")}. O valor entra na carteira depois do pagamento da loja, fica alguns dias em carência e depois você saca por Pix. Cada turno tem de ${TAXAS.horasMin} a ${TAXAS.horasMax} horas, com até ${TAXAS.maxSemana} turnos por semana na mesma loja. Faça check-in a até 100 m da loja e finalize com a foto da gôndola. Desistir ou faltar em cima da hora gera advertência e multa; com 3 advertências a conta é bloqueada. Sem concluir chamados por 2 meses, o nível cai. Para aceitar turnos é preciso concluir o treinamento PRATICAMENTE.`;
+    const pct = (id) => String(Math.round(calcularDiaria(id).pct * 10) / 10).replace(".", ",");   // comissão do nível (sobre o valor que sobra após o Mercado Pago)
+    const pix = calcularDiaria("bronze", 0, { meio: "pix" });
+    $("benef-split").textContent = `Seus ${TURNOS_SEM_TAXA} primeiros turnos sem taxa da plataforma; depois ${pct("bronze")}% no Bronze, caindo até ${pct("platina")}% no Platina. Diária de ${brl(TAXAS.diariaCentavos)} (turnos de ${TAXAS.horasMin} a ${TAXAS.horasMax} horas), sem mensalidade`;
+    $("ajuda-split").textContent = `A diária é de ${brl(TAXAS.diariaCentavos)}. Primeiro o Mercado Pago desconta a taxa (Pix ${pctBps(MP_TAXAS_BPS.pix)}, cartão à vista ${pctBps(MP_TAXAS_BPS.cartao)}); depois a plataforma aplica a comissão sobre o que sobrou: 0% nos ${TURNOS_SEM_TAXA} primeiros turnos e, depois, por nível: ${NIVEIS.map((n) => `${n.nome} ${pct(n.id)}% (${n.minConcluidos ? `a partir de ${n.minConcluidos} chamados` : "início"})`).join(", ")}. Exemplo no Pix, nível Bronze: você recebe ${brl(pix.promotor)}. O valor entra na carteira depois do pagamento da loja, fica ${LIBERACAO_DIAS} dias em carência e depois você saca por Pix; vincule sua conta do Mercado Pago para receber o split automático. Cada turno tem de ${TAXAS.horasMin} a ${TAXAS.horasMax} horas, com até ${TAXAS.maxSemana} turnos por semana na mesma loja. Faça check-in a até 100 m da loja e finalize com a foto da gôndola. Desistir ou faltar em cima da hora gera advertência e multa; com 3 advertências a conta é bloqueada. Sem concluir chamados por 2 meses, o nível cai. Para aceitar turnos é preciso concluir o treinamento PRATICAMENTE.`;
 $("nota-taxa-mp").textContent = "Pagamentos estornados ou contestados pela loja são descontados da carteira.";
 $("termos-texto").innerHTML = textoTermos("promotor");
 }
@@ -310,7 +312,8 @@ function escutar() {
 const valorFiltro = (x) => valorOferta(x) >= (pub.valorMin || 0);
 /** Menores de 18: esconde o que o servidor recusaria (turno noturno e setores vedados). */
 const podeVer = (x) => !priv.menor || (x.entrada >= MENOR_JANELA_INICIO && x.saida <= MENOR_JANELA_FIM && !MENOR_SETORES_VEDADOS.includes(x.foco));
-const valorOferta = (x) => rep?.nivel ? calcularDiaria(rep.nivel.id, x.bonusCentavos || 0).promotor : valorPromotor(x);   // oferta aberta: pelo nível de quem vai aceitar
+const semTaxaAgora = () => (rep?.turnosSemTaxa?.restantes || 0) > 0;   // ainda tem turno promocional (comissão 0%)
+const valorOferta = (x) => rep?.nivel ? calcularDiaria(rep.nivel.id, x.bonusCentavos || 0, { semTaxa: semTaxaAgora() }).promotor : valorPromotor(x);   // piso: taxa MP estimada em 5% (a loja escolhe Pix/cartão só no pagamento)   // oferta aberta: pelo nível de quem vai aceitar
 const meu = (t) => valorPromotor(t);   // líquido do promotor: único valor exibido neste portal
 /** Cada seção se desenha sozinha: se uma falhar (ex.: dado ausente), as outras continuam (antes o calendário e "Próximos turnos" ficavam em branco/carregando). */
 function renderTudo() {
@@ -452,12 +455,22 @@ function abrirDetalhe(id) {
     $("of-titulo").textContent = x.loja;
     $("of-corpo").innerHTML = `<div class="row between"><div class="muted small">📍 ${esc(cid || "Localização não informada")}${Number.isFinite(d) ? ` · ${fmtKm(d)} de você` : ""}</div>${m.score != null ? `<span class="badge ${m.nivel === "alto" ? "green" : m.nivel === "medio" ? "" : "blue"}">${m.score}% de match</span>` : ""}</div>
         ${radarSVG(x)}
-        <div class="of-info"><div><small>Data</small><strong>${fmtData(x.data)}</strong></div><div><small>Horário</small><strong>${esc(x.entrada)}–${esc(x.saida)}</strong></div><div><small>Setor</small><strong>${esc(x.foco)}</strong></div><div><small>Você recebe</small><strong style="color:var(--green)">${brl(valorOferta(x))}</strong></div></div>
+        <div class="of-info"><div><small>Data</small><strong>${fmtData(x.data)}</strong></div><div><small>Horário</small><strong>${esc(x.entrada)}–${esc(x.saida)}</strong></div><div><small>Setor</small><strong>${esc(x.foco)}</strong></div><div><small>Você recebe (a partir de)</small><strong style="color:var(--green)">${brl(valorOferta(x))}</strong></div></div>
         <div class="card flat mb"><h4 class="highlight mb">Por que combina com você</h4>${barra("Proximidade", m.partes.dist)}${barra("Experiência", m.partes.exp)}${barra("Perfil (Eneagrama)", m.partes.enea)}
         ${m.razoes.length ? `<div class="razoes">${m.razoes.map((r) => `<span>${esc(r)}</span>`).join("")}</div>` : '<p class="muted small">Complete sua experiência e seu perfil para ver os motivos.</p>'}
         ${m.conhecidos < 3 ? '<button class="btn btn-ghost btn-sm mt" data-fechar="sheet-oferta" data-abrir="sheet-perfil">Completar perfil</button>' : ""}</div>
+        ${detalheFinanceiro({ nivelId: rep?.nivel?.id || "bronze", semTaxa: semTaxaAgora(), bonusCentavos: x.bonusCentavos || 0, liberacaoDias: carteiraDados?.liberacaoDias, restantesSemTaxa: rep?.turnosSemTaxa?.restantes || 0 })}
+        ${avisoMercadoPago(pub.mpVinculo).html}
         ${(() => { const cat = categoriaDoSetor(x.foco); return catsOk().has(cat) ? `<button class="btn btn-primary" data-aceitar="${esc(x.id)}">Aceitar turno</button>` : `<div class="trava"><span aria-hidden="true">🔒</span><span>Exige habilitação em ${esc(CATEGORIAS[cat]?.titulo || x.foco)}</span></div><button class="btn btn-primary mt" data-fechar="sheet-oferta" data-hab-iniciar="${esc(cat || "")}">Habilitar-me agora</button>`; })()}`;
     abrir("sheet-oferta");
+}
+
+/** Inicia o vínculo OAuth do Mercado Pago (renovação a cada 6 meses). Se o servidor ainda não oferece a rota, avisa sem quebrar nada: o saldo segue na carteira e o saque é por Pix. */
+async function vincularMercadoPago(b) {
+    b.disabled = true;
+    try { const r = await chamarFuncao("mp/oauth/iniciar", {}); if (r?.url && /^https:\/\/[^/]*mercadopago\.[a-z.]+\//i.test(r.url)) { location.href = r.url; return; } erro("Não foi possível iniciar o vínculo agora. Tente de novo."); }
+    catch (e) { console.warn(e); erro(e?.status === 404 || e?.code === "rota-inexistente" ? "O vínculo automático com o Mercado Pago ainda não está disponível. Seus ganhos continuam na carteira e você saca por Pix." : "Não foi possível iniciar o vínculo agora. Tente de novo."); }
+    finally { b.disabled = false; }
 }
 
 async function aceitar(id, b) {
@@ -531,6 +544,7 @@ function renderCarteira() {
     $("c-receber").textContent = $("i-receber").textContent = brl(aceitos.reduce((a, t) => a + meu(t), 0));
     $("i-recebido").textContent = brl(pagos.reduce((a, t) => a + meu(t), 0));
     $("c-carencia").textContent = `Cada pagamento fica ${d.liberacaoDias} dia(s) em carência antes de ficar disponível para saque.`;
+    $("aviso-mp").innerHTML = avisoMercadoPago(pub.mpVinculo).html;
     $("btn-sacar").disabled = d.disponivelCentavos < (d.saqueMinimoCentavos || 1);
     const ico = { credito_diaria: "💸", liberacao: "🔓", saque: "🏦", saque_devolvido: "↩️", estorno: "⚠️" };
     $("c-extrato").innerHTML = (d.extrato || []).length ? d.extrato.map((l) => { const net = l.dPendente + l.dDisponivel, v = net || Math.abs(l.dDisponivel);
@@ -1016,6 +1030,7 @@ function renderCursos() {
 document.addEventListener("click", async (e) => {
     const g = (a) => e.target.closest(`[${a}]`);
     let el;
+    if ((el = g("data-mp-vincular"))) return vincularMercadoPago(el);
     if ((el = g("data-aceitar"))) aceitar(el.dataset.aceitar, el);
     else if ((el = g("data-qr"))) { const t = turnos.find((x) => x.id === el.dataset.qr); if (t) abrirQR(t); }
     else if ((el = g("data-chat"))) { const t = turnos.find((x) => x.id === el.dataset.chat); if (t) abrirChat(t); }

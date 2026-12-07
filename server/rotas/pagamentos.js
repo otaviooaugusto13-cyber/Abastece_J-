@@ -1,4 +1,4 @@
-// Pagamentos: todo valor entra na conta Mercado Pago da PLATAFORMA; a divisão (R$ 150 profissional / R$ 50 comissão)
+// Pagamentos: todo valor entra na conta Mercado Pago da PLATAFORMA; a divisão (taxa MP → comissão sobre o líquido → líquido do profissional; ver split.js)
 // é lançada no ledger interno no mesmo instante em que o pagamento é confirmado (mesma transação).
 const crypto = require("crypto");
 
@@ -12,11 +12,12 @@ module.exports = (app, x) => {
    * Sobre essa base, a comissão depende do nível do promotor NO ACEITE (congelado no pedido) e o bônus do chamado relâmpago vem do
    * próprio pedido (escrito só pelo servidor). O total que a loja paga não muda com o nível — só a divisão entre promotor e plataforma.
    */
-  const splitValido = (p) => p && [p.valor, p.promotor, p.comissao, p.taxaFixa, p.app, p.total].every(Number.isInteger) && p.promotor + p.app === p.total && p.total === p.valor + p.taxaFixa + (Number.isInteger(p.bonus) ? p.bonus : 0) && p.promotor > 0;
-  async function splitDoPedido(sid, s) {
+  const splitValido = (p) => p && [p.valor, p.promotor, p.comissao, p.taxaFixa, p.app, p.total].every(Number.isInteger) && p.promotor + p.app + (Number.isInteger(p.taxaMp) ? p.taxaMp : 0) === p.total && p.total === p.valor + p.taxaFixa + (Number.isInteger(p.bonus) ? p.bonus : 0) && p.promotor > 0;
+  /** `metodo` = payment_type_id do Mercado Pago (ou "pix"/"cartao"). Sem ele (checkout ainda não pago) a taxa MP é estimada em 5%; o TOTAL da loja não depende do meio. */
+  async function splitDoPedido(sid, s, metodo) {
     const congelado = (await db.collection("pagamentos_internos").doc(sid).get()).data()?.split;
     const cfg = (splitValido(congelado) && S.cfgDoSplit(congelado)) || await taxas.obter();
-    return S.calcularDiaria(cfg, s?.nivelAceite || "bronze", Number.isInteger(s?.bonusCentavos) ? s.bonusCentavos : 0);
+    return S.calcularDiaria(cfg, s?.nivelAceite || "bronze", Number.isInteger(s?.bonusCentavos) ? s.bonusCentavos : 0, { meio: metodo, semTaxa: s?.semTaxa === true });
   }
   /** Pedidos novos só liberam o pagamento depois do check-out (foto da gôndola). Pedidos antigos (sem a marca `exigeExecucao`) seguem o fluxo antigo. */
   const exigirExecutado = (s) => { if (s?.exigeExecucao && s.fase !== "executada") throw new Falha(409, "O pagamento é liberado quando o promotor finalizar o serviço com a foto da gôndola (check-out).", "execucao-pendente"); };
@@ -60,7 +61,7 @@ module.exports = (app, x) => {
       if (atual.status === "paga" || atual.status === "concluida") return atual.notaId || null;
       if (atual.status !== "aceita" || !atual.promotorUid) throw new Falha(409, "Pedido não está em estado de pagamento.", "estado-invalido");
       exigirExecutado(atual);
-      sp = await splitDoPedido(sid, atual);
+      sp = await splitDoPedido(sid, atual, metodo);                 // taxa MP real do meio usado (Pix 0,99% · cartão 4,98%) → comissão sobre o que restou
       const contRef = db.collection("contadores").doc("notas");
       const [cont, ctnt, profPriv, prof, estado] = await Promise.all([
         tx.get(contRef), tx.get(db.collection("contratantes").doc(atual.uid)),

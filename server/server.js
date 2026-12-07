@@ -154,13 +154,16 @@ const RAIZ = path.join(__dirname, "..");
 const BLOQUEADOS = /^\/(server|functions|test|scripts|node_modules|docs|cs)(\/|$)|(^|\/)\./i;
 // Rotas limpas dos painéis: a URL pública é /painel-loja e /painel-promotor (as páginas continuam sendo index.html e promotor.html).
 // Sem barra final (/painel-loja/ redireciona): os scripts e estilos usam caminhos relativos e quebrariam dentro de uma "pasta".
-const PAINEIS = { "painel-loja": "index.html", "painel-promotor": "promotor.html", "painel-admin": "admin.html", "painel-ti": "ti.html", "painel-cs": "cs-app/index.html" };
-app.get(/^\/(painel-loja|painel-promotor|painel-admin|painel-ti|painel-cs)\/?$/, (req, res) => {
+// "/entrar" (e o alias "/login") é a tela de login da loja; a raiz "/" é a landing page (ver mais abaixo, antes do express.static).
+const PAINEIS = { "painel-loja": "index.html", "entrar": "index.html", "login": "index.html", "painel-promotor": "promotor.html", "painel-admin": "admin.html", "painel-ti": "ti.html", "painel-cs": "cs-app/index.html" };
+app.get(/^\/(painel-loja|entrar|login|painel-promotor|painel-admin|painel-ti|painel-cs)\/?$/, (req, res) => {
   const nome = req.path.replace(/\//g, "");
   if (req.path.endsWith("/")) return res.redirect(302, `/${nome}${req.url.slice(req.path.length)}`);
   res.setHeader("Cache-Control", "no-cache");
   res.sendFile(path.join(RAIZ, PAINEIS[nome]));
 });
+// Raiz do site = landing page (antes ela caía direto no login da loja, que era o index.html servido pelo express.static).
+app.get("/", (req, res) => { res.setHeader("Cache-Control", "no-cache"); res.sendFile(path.join(RAIZ, "landing.html")); });
 app.use((req, res, next) => {
   const p = decodeURIComponent(req.path);
   if (BLOQUEADOS.test(p) || !/^\/([\w.-]+\/)*[\w.-]*$/.test(p)) return res.status(404).send("Not Found");

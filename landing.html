@@ -20,13 +20,17 @@
 
 <header class="nav">
     <div class="wrap nav-in">
-        <a class="logo" href="landing.html" aria-label="Abastece Já">Abastece<span>Já</span></a>
+        <a class="logo" href="/" aria-label="Abastece Já">Abastece<span>Já</span></a>
         <nav class="nav-links" aria-label="Seções">
             <a href="#roi-calculo">Impacto da ruptura</a>
             <a href="#como-funciona">Como funciona</a>
             <a href="#solucoes">Soluções</a>
+            <a href="#faq">Perguntas e transparência</a>
         </nav>
-        <a href="index.html" class="btn btn-gold btn-sm">Acessar painel</a>
+        <div class="nav-acoes">
+            <a href="/entrar" class="btn btn-gold btn-sm" id="nav-loja">Entrar · Loja</a>
+            <a href="/painel-promotor" class="btn btn-outline btn-sm" id="nav-promotor">Entrar · Promotor</a>
+        </div>
     </div>
 </header>
 
@@ -38,10 +42,10 @@
                 <h1>Elimine a ruptura de gôndola e aumente o faturamento do seu supermercado</h1>
                 <p class="lead">Conecte sua loja a promotores e repositores cadastrados, sob demanda. Sem mensalidade e sem custo fixo.</p>
                 <div class="hero-actions">
-                    <a href="index.html?modo=criar" class="btn btn-gold">Solicitar um promotor</a>
-                    <a href="promotor.html?modo=criar" class="btn btn-ghost">Sou promotor e quero me cadastrar</a>
+                    <a href="/entrar?modo=criar" class="btn btn-gold">Solicitar um promotor</a>
+                    <a href="/painel-promotor?modo=criar" class="btn btn-ghost">Sou promotor e quero me cadastrar</a>
                 </div>
-                <p class="hero-note">Você só paga depois do serviço feito, por Pix ou cartão. A nota é emitida automaticamente.</p>
+                <p class="hero-note">Você só paga depois do serviço feito, por Pix ou cartão. A nota é emitida automaticamente. <strong>Sem baixar nada:</strong> acesse direto pelo navegador, no celular ou no computador.</p>
             </div>
 
             <figure class="hero-art" aria-label="Gôndola com um espaço vazio sendo reposto e um pedido aceito por um promotor">
@@ -51,15 +55,19 @@
                     <div class="shelf-row"><i class="p c3"></i><i class="p c2"></i><i class="p c4"></i><i class="p c1"></i><i class="p c3"></i><i class="p c1"></i></div>
                 </div>
                 <figcaption class="order-card">
+                    <span class="badge-ilustrativo">Exemplo ilustrativo de turno</span>
                     <div class="order-top">
                         <span class="dot"></span>
                         <strong>Pedido aceito</strong>
                     </div>
                     <dl>
+                        <div><dt>Loja</dt><dd>Loja de exemplo (fictícia)</dd></div>
                         <div><dt>Serviço</dt><dd>Reposição de bebidas</dd></div>
                         <div><dt>Quando</dt><dd>Hoje, 14h às 18h</dd></div>
-                        <div><dt>Valor do turno</dt><dd>R$&nbsp;100,00</dd></div>
+                        <div><dt>Valor do turno</dt><dd data-ex="bruto">R$&nbsp;200,00</dd></div>
+                        <div><dt>Líquido estimado do promotor</dt><dd data-ex="liquido">R$&nbsp;148,52</dd></div>
                     </dl>
+                    <p class="ex-nota" id="ex-nota">Estimativa para promotor Bronze, pagamento por Pix, já descontadas as taxas do Mercado Pago e da plataforma. Valores de exemplo.</p>
                 </figcaption>
             </figure>
         </div>
@@ -94,15 +102,24 @@
                 </div>
 
                 <div class="calc" aria-labelledby="calc-title">
-                    <h3 id="calc-title">Simule um turno</h3>
+                    <h3 id="calc-title">Simule um turno e o ganho do promotor</h3>
                     <label for="calc-valor">Duração do turno (horas)</label>
-                    <input id="calc-valor" type="number" inputmode="decimal" min="4" max="6" step="0.5" value="4">
-                    <p id="calc-erro" class="calc-erro" role="alert" hidden>Informe uma duração entre 4 e 6 horas.</p>
-                    <dl class="calc-out">
-                        <div class="row"><dt>Diária do turno</dt><dd id="calc-servico">R$&nbsp;200,00</dd></div>
-                        <div class="row total"><dt>Sua loja paga</dt><dd id="calc-total">R$&nbsp;200,00</dd></div>
+                    <input id="calc-valor" type="number" inputmode="decimal" min="4" max="7" step="0.5" value="4">
+                    <p id="calc-erro" class="calc-erro" role="alert" hidden>Informe uma duração entre 4 e 7 horas.</p>
+                    <div class="calc-sel">
+                        <div><label for="calc-nivel">Nível do promotor</label>
+                            <select id="calc-nivel"></select></div>
+                        <div><label for="calc-meio">Meio de pagamento</label>
+                            <select id="calc-meio"></select></div>
+                    </div>
+                    <dl class="calc-out" id="calc-out">
+                        <div class="row"><dt>Sua loja paga (valor bruto)</dt><dd id="calc-total">R$&nbsp;200,00</dd></div>
+                        <div class="row neg"><dt id="calc-mp-rot">Taxa do Mercado Pago</dt><dd id="calc-mp">−&nbsp;R$&nbsp;1,98</dd></div>
+                        <div class="row"><dt>Valor após a taxa do Mercado Pago</dt><dd id="calc-liqmp">R$&nbsp;198,02</dd></div>
+                        <div class="row neg"><dt id="calc-com-rot">Comissão da plataforma</dt><dd id="calc-com">−&nbsp;R$&nbsp;49,50</dd></div>
+                        <div class="row total"><dt>Líquido do promotor</dt><dd id="calc-liquido">R$&nbsp;148,52</dd></div>
                     </dl>
-                    <p class="calc-note">Diária padrão para turnos de 4 a 6 horas. Pagamento só depois do serviço, por Pix ou cartão. Detalhes nos Termos de Uso.</p>
+                    <p class="calc-note" id="calc-note">A taxa do Mercado Pago é descontada primeiro, sobre o valor bruto; a comissão da plataforma incide sobre o que sobra. Pagamento da loja só depois do serviço. Detalhes nos <a href="#" data-termos>Termos de Uso</a>.</p>
                 </div>
             </div>
         </div>
@@ -167,6 +184,34 @@
         </div>
     </section>
 
+    <!-- PILARES OPERACIONAIS (no lugar de números de prova social sem fonte) -->
+    <section class="section alt" id="garantias">
+        <div class="wrap">
+            <div class="section-head">
+                <h2>Como garantimos a execução</h2>
+                <p>Em vez de números soltos, estes são os controles que você pode conferir em cada turno.</p>
+            </div>
+            <ul class="pilares">
+                <li><h3>Treinamento obrigatório certificado</h3><p>O promotor só aceita turnos depois de concluir o treinamento PRATICAMENTE e a habilitação da categoria (vídeo + questionário com 100% de acerto).</p></li>
+                <li><h3>Check-in via QR Code e GPS</h3><p>A presença é registrada no local, a até 100 m da loja, antes de iniciar o serviço.</p></li>
+                <li><h3>Foto de checkout obrigatória</h3><p>O pagamento só é liberado depois que o promotor envia a foto da gôndola reabastecida, disponível para sua auditoria.</p></li>
+                <li><h3>Repasse direto via Mercado Pago</h3><p>O pagamento é processado pelo Mercado Pago e dividido automaticamente entre promotor e plataforma, com nota de serviço emitida na hora.</p></li>
+            </ul>
+        </div>
+    </section>
+
+    <!-- FAQ / TRANSPARÊNCIA -->
+    <section class="section" id="faq">
+        <div class="wrap">
+            <div class="section-head">
+                <h2>Perguntas e transparência</h2>
+                <p>Região de atendimento, cancelamento, treinamento e como o promotor recebe — tudo claro antes de você começar.</p>
+            </div>
+            <div class="faq" id="faq-lista"></div>
+            <p class="faq-nota">Todas as regras completas estão nos <a href="#" data-termos>Termos de Uso</a> e na <a href="privacidade.html">Política de Privacidade</a>.</p>
+        </div>
+    </section>
+
     <!-- QUEM ATENDEMOS + CTA -->
     <section class="section tight">
         <div class="wrap">
@@ -175,9 +220,9 @@
             <div class="cta">
                 <div>
                     <h2>Escale a operação sem aumentar a folha</h2>
-                    <p>Publique um turno agora e tenha um promotor cadastrado atendendo na sua loja.</p>
+                    <p>Publique um turno agora e tenha um promotor cadastrado atendendo na sua loja. Acesse direto pelo navegador, sem instalar aplicativo.</p>
                 </div>
-                <a href="index.html" class="btn btn-gold">Entrar no painel</a>
+                <div class="cta-botoes"><a href="/entrar" class="btn btn-gold">Entrar · Loja</a><a href="/painel-promotor" class="btn btn-ghost">Entrar · Promotor</a></div>
             </div>
         </div>
     </section>
@@ -185,19 +230,34 @@
 
 <footer class="foot">
     <div class="wrap foot-in">
-        <span class="logo">Abastece<span>Já</span></span>
+        <div class="foot-id">
+            <span class="logo">Abastece<span>Já</span></span>
+            <p class="foot-cnpj" id="foot-cnpj">CNPJ: <span id="foot-cnpj-v">{{CNPJ_EMPRESA}}</span></p>
+            <p class="foot-reg" id="foot-reg"></p>
+        </div>
         <nav aria-label="Rodapé">
-            <a href="index.html">Painel da loja</a>
-            <a href="promotor.html">Área do promotor</a>
+            <a href="/entrar">Painel da loja</a>
+            <a href="/painel-promotor">Área do promotor</a>
+            <a href="#" data-termos>Termos de Uso</a>
+            <a href="privacidade.html">Política de Privacidade</a>
             <a href="https://wa.me/551995350637" target="_blank" rel="noopener">Suporte no WhatsApp</a>
         </nav>
     </div>
 </footer>
 
+<!-- Termos de Uso (mesmo texto do cadastro; vem de core.js) -->
+<div id="modal-termos" class="lp-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="modal-termos-t">
+    <div class="lp-modal">
+        <div class="lp-modal-top"><h2 id="modal-termos-t">Termos de Uso e Taxas</h2><button type="button" class="lp-x" data-fechar aria-label="Fechar">✕</button></div>
+        <div class="lp-tabs" role="tablist"><button type="button" role="tab" data-perfil="loja" aria-selected="true">Para lojas</button><button type="button" role="tab" data-perfil="promotor" aria-selected="false">Para promotores</button></div>
+        <div class="lp-modal-corpo" id="termos-corpo"></div>
+    </div>
+</div>
+
 <a href="https://wa.me/551995350637" target="_blank" rel="noopener" class="wa" aria-label="Falar com o suporte pelo WhatsApp">
     <svg viewBox="0 0 24 24" fill="currentColor" width="26" height="26" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>
 </a>
 
-<script src="landing.js" defer></script>
+<script type="module" src="landing.js"></script>
 </body>
 </html>

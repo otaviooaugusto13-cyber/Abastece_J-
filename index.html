@@ -55,6 +55,9 @@
                 <div>Você só paga depois do serviço</div>
                 <div>Pix ou cartão, com nota para a sua contabilidade</div>
             </div>
+            <div class="field"><label for="em-razao">Nome fantasia / Razão social da loja</label><input id="em-razao" type="text" maxlength="160" autocomplete="organization" placeholder="Ex.: Supermercado Bom Preço Ltda"></div>
+            <div class="field"><label for="em-cnpj">CNPJ</label><input id="em-cnpj" type="text" inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00" autocomplete="off"></div>
+            <p class="msg-erro" id="em-loja-erro" role="alert"></p>
             <label class="check-line"><input type="checkbox" id="check-termos"><span>Li e concordo com os <a href="#" id="link-termos">Termos de Uso e Taxas</a></span></label>
         </div>
         <form id="form-email" class="auth-email" novalidate>
@@ -76,7 +79,7 @@
                 <button type="button" class="btn btn-ghost btn-sm mt" id="btn-login-teste">Entrar como Loja (teste)</button>
                 <a class="small" href="promotor.html" style="display:block;margin-top:8px">Ou entrar como Promotor (teste) ›</a></div>
         </div>
-        <div class="auth-links"><a href="landing.html">Conhecer a plataforma</a></div>
+        <div class="auth-links"><a href="/">Conhecer a plataforma</a> · <a href="privacidade.html">Política de Privacidade</a></div>
     </div>
 </div>
 
@@ -154,7 +157,7 @@
             <span class="msg-erro" id="e-valor"></span>
 
             <button class="btn btn-primary" id="btn-enviar">🚀 Solicitar promotores na região</button>
-            <p class="muted small center mt">Turnos de até 6 horas. O pagamento é feito depois, pelo app. A nota é gerada automaticamente.</p>
+            <p class="muted small center mt">Turnos de 4 a 7 horas. O pagamento é feito depois, pelo site. A nota é gerada automaticamente.</p>
         </div>
             <div class="section-title">Promotores disponíveis</div>
         <div id="lista-promotores" class="stack"></div>

@@ -11,10 +11,10 @@
 //     nunca é apagado: correções são novos lançamentos.
 //
 // Fluxo do dinheiro (loja paga R$ 200):
-//    pagamento aprovado → [profissional: +R$150 pendente] + [PLATAFORMA: +R$50 disponível]
+//    pagamento aprovado → [profissional: valor líquido pendente] + [PLATAFORMA: comissão disponível]  (taxa do Mercado Pago fica com o MP)
 //    após LIBERACAO_DIAS (e liberação do Mercado Pago) → pendente → disponível
 //    saque → disponível −X (solicitado) → admin paga via Pix (pago) ou rejeita (devolve)
-//    estorno → desfaz R$150 (pendente ou disponível, podendo ficar negativo) e R$50 da plataforma
+//    estorno → desfaz o crédito do profissional (pendente ou disponível, podendo ficar negativo) e a comissão da plataforma
 // ============================================================
 const { Falha } = require("./erros");
 const C = require("./config");
@@ -62,11 +62,12 @@ function criarCarteira({ db, FieldValue, Timestamp }) {
   const idsPagamento = (pedidoId) => [`pg_${pedidoId}_prof`, `pg_${pedidoId}_com`];
   const lerParaCredito = (tx, { pedidoId, promotorUid }) => ler(tx, { uids: [promotorUid, C.PLATAFORMA_UID], ids: idsPagamento(pedidoId) });
   function creditarPagamento(tx, estado, { pedidoId, promotorUid, split, liberaEmMs }) {
-    if (split.promotor + split.app !== split.total) throw new Error("split inconsistente");
+    if (split.promotor + split.app + (Number.isInteger(split.taxaMp) ? split.taxaMp : 0) !== split.total) throw new Error("split inconsistente");   // taxa do Mercado Pago fica com o MP (não é lançada no ledger)
     const liberaEm = Timestamp.fromMillis(liberaEmMs);
     return escrever(tx, estado, [
       { id: `pg_${pedidoId}_prof`, uid: promotorUid, tipo: "credito_diaria", dPendente: split.promotor, situacao: "pendente", liberaEm, pedidoId, descricao: "Diária recebida (em carência)" },
-      { id: `pg_${pedidoId}_com`, uid: C.PLATAFORMA_UID, tipo: "comissao", dDisponivel: split.app, pedidoId, descricao: "Comissão da plataforma" }
+      // nos 2 primeiros turnos do promotor a comissão é 0%: não existe lançamento de comissão (o ledger recusa lançamento zerado)
+      ...(split.app > 0 ? [{ id: `pg_${pedidoId}_com`, uid: C.PLATAFORMA_UID, tipo: "comissao", dDisponivel: split.app, pedidoId, descricao: "Comissão da plataforma" }] : [])
     ]);
   }
 
@@ -107,7 +108,7 @@ function criarCarteira({ db, FieldValue, Timestamp }) {
       const jaLiberado = cred.situacao === "liberado";
       escrever(tx, estado, [
         { id: `est_${pedidoId}_prof`, uid: cred.carteiraUid, tipo: "estorno", dPendente: jaLiberado ? 0 : -valorProf, dDisponivel: jaLiberado ? -valorProf : 0, pedidoId, descricao: `Estorno: ${motivo}`.slice(0, 160) },
-        { id: `est_${pedidoId}_com`, uid: C.PLATAFORMA_UID, tipo: "estorno_comissao", dDisponivel: -valorCom, pedidoId, descricao: `Estorno de comissão: ${motivo}`.slice(0, 160) }
+        ...(valorCom > 0 ? [{ id: `est_${pedidoId}_com`, uid: C.PLATAFORMA_UID, tipo: "estorno_comissao", dDisponivel: -valorCom, pedidoId, descricao: `Estorno de comissão: ${motivo}`.slice(0, 160) }] : [])
       ], ator);
       tx.update(refLanc(`pg_${pedidoId}_prof`), { situacao: "estornado" });
       tx.update(pagRef, { status: "estornado", estorno: { motivo: String(motivo).slice(0, 300), origem, ator, mpRefundId, em: FieldValue.serverTimestamp() } });
@@ -194,8 +195,9 @@ function criarCarteira({ db, FieldValue, Timestamp }) {
     for await (const docs of paginas("pagamentos_internos")) for (const d of docs) {
       const p = d.data(); if (!["aprovado", "estornado"].includes(p.status)) continue; nPag++; vistos.add(d.id);
       const x = porPedido.get(d.id) || { cred: 0, com: 0, est: 0, estCom: 0 }, total = p.split?.total;
-      if (x.cred + x.com !== total) div.push({ tipo: "pagamento_sem_credito", ref: d.id, esperado: total, encontrado: x.cred + x.com, descricao: "Repasse + comissão ≠ valor pago pela loja" });
-      if (p.status === "aprovado") recebidoLiquido += total;
+      const noLedger = total - (Number.isInteger(p.split?.taxaMp) ? p.split.taxaMp : 0);   // a taxa do Mercado Pago fica com o MP e não entra no ledger (modelo v2)
+      if (x.cred + x.com !== noLedger) div.push({ tipo: "pagamento_sem_credito", ref: d.id, esperado: noLedger, encontrado: x.cred + x.com, descricao: "Repasse + comissão ≠ valor pago pela loja menos a taxa do Mercado Pago" });
+      if (p.status === "aprovado") recebidoLiquido += noLedger;
       else if (x.cred + x.com + x.est + x.estCom !== 0) div.push({ tipo: "estorno_incompleto", ref: d.id, esperado: 0, encontrado: x.cred + x.com + x.est + x.estCom, descricao: "Pedido estornado não zera no ledger" });
       if (p.estornoParcialCentavos > 0) div.push({ tipo: "estorno_parcial_mp", ref: d.id, esperado: 0, encontrado: p.estornoParcialCentavos, descricao: "Mercado Pago registrou estorno parcial — exige ajuste manual" });
       if (mpConferir && !p.simulado && p.mpPaymentId && conferidosMP < limiteMP) {

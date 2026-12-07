@@ -63,7 +63,7 @@ function criarReputacao({ db, admin, FieldValue, Timestamp, auth, carteira, taxa
     return (await refRep(uid).get()).data();
   }
   /** Nível vigente no momento do aceite (a comissão do turno fica "congelada" nele). */
-  async function nivelParaAceite(uid) { return S.nivelPorId((await avaliarInatividade(uid)).nivel); }
+  async function nivelParaAceite(uid) { const r = await avaliarInatividade(uid); return { ...S.nivelPorId(r.nivel), concluidosRep: r.concluidos || 0 }; }   // concluidosRep: evita dar turno promocional (comissão 0%) a quem já tem chamados concluídos
 
   /** Dentro da transação do check-out: +1 chamado concluído, possível subida de nível. `rep` foi lido com tx.get ANTES de qualquer escrita. */
   function concluirChamadoTx(tx, uid, rep) {
@@ -86,7 +86,7 @@ function criarReputacao({ db, admin, FieldValue, Timestamp, auth, carteira, taxa
   async function liberarTurnosDe(uid, papel) {
     if (papel === "promotor") {
       const s = await db.collection("solicitacoes").where("promotorUid", "==", uid).where("status", "==", "aceita").get();
-      for (const d of s.docs) if (!d.data().fase) await d.ref.update({ status: "aberta", promotorUid: FieldValue.delete(), promotorNome: FieldValue.delete(), aceitoEm: FieldValue.delete(), nivelAceite: FieldValue.delete(), promotorNivel: FieldValue.delete(), comissaoPct: FieldValue.delete() });
+      for (const d of s.docs) if (!d.data().fase) await d.ref.update({ status: "aberta", promotorUid: FieldValue.delete(), promotorNome: FieldValue.delete(), aceitoEm: FieldValue.delete(), nivelAceite: FieldValue.delete(), promotorNivel: FieldValue.delete(), comissaoPct: FieldValue.delete(), semTaxa: FieldValue.delete() });
     } else {
       const s = await db.collection("solicitacoes").where("uid", "==", uid).get();
       for (const d of s.docs) { const o = d.data(); if (["aberta", "aceita"].includes(o.status) && !o.fase) await d.ref.update({ status: "cancelada", motivoCancelamento: "conta_bloqueada", canceladoPor: "sistema", canceladoEm: ts() }); }
@@ -207,11 +207,15 @@ function criarReputacao({ db, admin, FieldValue, Timestamp, auth, carteira, taxa
     if (papel === "promotor") {
       const n = S.nivelPorId(rep.nivel), idx = S.indiceNivel(n.id), prox = S.NIVEIS[idx + 1] || null, c = rep.concluidos || 0;
       const ina = calcularInatividade(rep), cfg = taxas ? await taxas.obter() : S.PADRAO;
+      // turnos promocionais (comissão 0%): os 2 primeiros turnos aceitos/pagos/concluídos do promotor
+      const usados = (await db.collection("solicitacoes").where("promotorUid", "==", uid).limit(30).get()).docs.filter((d) => S.STATUS_QUE_CONTAM.includes(d.data().status)).length;
+      const semTaxaRestantes = Math.max(0, S.TURNOS_SEM_TAXA - Math.max(usados, rep.concluidos || 0)), ref = S.calcularDiaria(cfg, n.id);
       Object.assign(out, {
+        turnosSemTaxa: { total: S.TURNOS_SEM_TAXA, restantes: semTaxaRestantes, repasseCentavos: S.calcularDiaria(cfg, n.id, 0, { semTaxa: true }).promotor },
         nivel: { id: n.id, nome: n.nome, comissaoPct: n.comissaoPct, minConcluidos: n.minConcluidos }, concluidos: c, niveis: S.NIVEIS,
         proximo: prox ? { id: prox.id, nome: prox.nome, minConcluidos: prox.minConcluidos, faltam: Math.max(0, prox.minConcluidos - c), comissaoPct: prox.comissaoPct } : null,
         progressoPct: prox ? Math.min(100, Math.round(((c - n.minConcluidos) / (prox.minConcluidos - n.minConcluidos)) * 100)) : 100,
-        repasseCentavos: S.calcularDiaria(cfg, n.id).promotor, comissaoCentavos: S.calcularDiaria(cfg, n.id).comissao,
+        repasseCentavos: ref.promotor, comissaoCentavos: ref.comissao, taxaMpCentavos: ref.taxaMp, taxaMpPct: ref.taxaMpBps / 100,   // estimativa com o meio ainda indefinido (5%); o valor exato depende de Pix ou cartão
         inatividade: { dias: C.INATIVIDADE_DIAS, expiraEm: idx > 0 && ina.rebaixaEmMs ? new Date(ina.rebaixaEmMs).toISOString() : null, ultimaConclusaoEm: iso(rep.ultimaConclusaoEm) }
       });
     }

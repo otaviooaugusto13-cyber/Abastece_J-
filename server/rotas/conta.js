@@ -5,7 +5,7 @@ const Enea = require("../lib/eneagrama");           // Eneagrama automático (re
 
 module.exports = (app, x) => {
   const { db, FieldValue, auth, V, C, Cripto, Falha, envelope, limitar, habilitacao, perfisDasClaims, PERFIS, operacao } = x;
-  const TERMOS_VERSAO = "2026-10";
+  const TERMOS_VERSAO = "2026-12";   // bump: Termos reescritos (taxa MP + comissão, cancelamento, região, privacidade)
   const lim = limitar({ janelaMs: 60_000, max: 12, nome: "conta" });
   const ctxCampo = (campo, uid) => `profissionais_privado/${campo}/${uid}`;
   const nomeSeguro = (n) => { try { return V.texto(n || "", "nome", { max: 100, obrigatorio: false }); } catch { return ""; } };
@@ -79,7 +79,15 @@ module.exports = (app, x) => {
     if (perfisDasClaims(u).includes("promotor") || (await db.collection("profissionais").doc(u.uid).get()).exists) throw conflito("promotor", "loja");
     if (req.body?.termos !== true) throw new Falha(400, "É preciso aceitar os Termos de Uso.", "termos-obrigatorios");
     const ref = db.collection("contratantes").doc(u.uid);
-    if (!(await ref.get()).exists) await ref.set({ uid: u.uid, email: u.email || "", nome: nomeSeguro(u.name), termosEm: FieldValue.serverTimestamp(), termosVersao: TERMOS_VERSAO, criadoEm: FieldValue.serverTimestamp() });
+    // Cadastro novo exige Nome Fantasia / Razão Social e CNPJ (14 dígitos com dígitos verificadores). Conta que já existe não é afetada.
+    const jaExiste = (await ref.get()).exists;
+    let razaoSocial = "", documento = "";
+    if (!jaExiste) {
+      razaoSocial = V.texto(req.body?.razaoSocial, "Nome fantasia / razão social", { min: 3, max: 160 });
+      documento = String(req.body?.cnpj ?? "").replace(/\D/g, "");
+      if (documento.length !== 14 || !V.cnpjValido(documento)) throw new Falha(400, "CNPJ inválido. Confira os 14 dígitos.", "cnpj-invalido", { campo: "cnpj" });
+    }
+    if (!jaExiste) await ref.set({ uid: u.uid, email: u.email || "", nome: nomeSeguro(u.name), razaoSocial, documento, termosEm: FieldValue.serverTimestamp(), termosVersao: TERMOS_VERSAO, criadoEm: FieldValue.serverTimestamp() });
     await db.collection("usuarios").doc(u.uid).set({ uid: u.uid, role: "loja", criadoEm: FieldValue.serverTimestamp() }, { merge: true });
     await auth.definirPapel(u.uid, "loja");
     res.json({ ok: true, role: "loja" });

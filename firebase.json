@@ -44,6 +44,21 @@
       {
         "source": "/painel-ti",
         "destination": "/ti.html"
+      },
+      {
+        "source": "/entrar",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/login",
+        "destination": "/index.html"
+      }
+    ],
+    "redirects": [
+      {
+        "source": "/",
+        "destination": "/landing.html",
+        "type": 302
       }
     ]
   },

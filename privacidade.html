@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Política de Privacidade — Abastece Já</title>
+    <meta name="description" content="Como o Abastece Já coleta, usa, compartilha e protege dados pessoais, em conformidade com a LGPD (Lei 13.709/2018).">
+    <meta name="theme-color" content="#0b1324">
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="icons/icon-192.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+    <link rel="stylesheet" href="style-landing.css">
+    <link rel="stylesheet" href="mobile.css">
+</head>
+<body>
+<header class="nav">
+    <div class="wrap nav-in">
+        <a class="logo" href="/" aria-label="Abastece Já">Abastece<span>Já</span></a>
+        <div class="nav-acoes">
+            <a href="/entrar" class="btn btn-gold btn-sm">Entrar · Loja</a>
+            <a href="/painel-promotor" class="btn btn-outline btn-sm">Entrar · Promotor</a>
+        </div>
+    </div>
+</header>
+
+<main class="legal">
+    <a class="voltar" href="/">← Voltar ao início</a>
+    <h1>Política de Privacidade</h1>
+    <p class="meta">Versão 1.0 · vigente desde o lançamento da plataforma · conforme a Lei Geral de Proteção de Dados (Lei nº 13.709/2018, “LGPD”).</p>
+
+    <p>Esta política explica quais dados pessoais o Abastece Já trata, por que, com quem compartilha e quais são os seus direitos. Ela vale para <strong>lojas</strong> (contratantes), <strong>promotores</strong> (prestadores autônomos) e visitantes do site.</p>
+
+    <h2>1. Quem é o controlador</h2>
+    <p>O controlador dos dados é <strong id="p-razao">Abastece Já Intermediação de Serviços Ltda</strong>, CNPJ <span id="p-cnpj">{{CNPJ_EMPRESA}}</span>, com sede em <span id="p-cidade">—</span>. Canal de privacidade (encarregado/DPO): <a id="p-email" href="#">—</a>.</p>
+
+    <h2>2. Dados que coletamos</h2>
+    <table>
+        <thead><tr><th>Categoria</th><th>Quais dados</th><th>Quem fornece</th></tr></thead>
+        <tbody>
+            <tr><td>Conta e acesso</td><td>Nome, e-mail, senha (guardada pelo Firebase Authentication, nunca em texto aberto) ou conta Google, histórico de login e segurança.</td><td>Loja e promotor</td></tr>
+            <tr><td>Cadastro da loja</td><td>Nome fantasia ou razão social, <strong>CNPJ</strong>, endereço, telefone, e-mail de contato, ramo e local da loja.</td><td>Loja</td></tr>
+            <tr><td>Cadastro do promotor</td><td>CPF, data de nascimento, WhatsApp/telefone, chave Pix para saque e, para 16 e 17 anos, dados do responsável legal (nome, CPF, telefone e parentesco). CPF, nascimento, telefone, Pix e dados do responsável ficam <strong>cifrados</strong>.</td><td>Promotor</td></tr>
+            <tr><td>Localização (geolocalização)</td><td>Posição do aparelho no <strong>check-in</strong> (para confirmar presença a até 100 m da loja), no check-out, para mostrar ofertas “perto de mim”, o mapa de promotores online e disparar chamados relâmpago por proximidade.</td><td>Coletada pelo aparelho, com a sua permissão</td></tr>
+            <tr><td>QR Code</td><td>O QR Code do promotor lido na loja registra quem executou o serviço, onde e quando.</td><td>Promotor e loja</td></tr>
+            <tr><td>Fotos do check-out</td><td>Foto da gôndola reabastecida, enviada ao fim do turno, com data, hora e dados de presença; ela pode mostrar produtos, ambiente da loja e, eventualmente, pessoas.</td><td>Promotor</td></tr>
+            <tr><td>Dados financeiros e de pagamento</td><td>Valor do turno, forma de pagamento (Pix ou cartão), identificadores da transação no Mercado Pago, divisão (split) entre promotor e plataforma, carteira digital, saques, estornos e notas de serviço. Do cartão guardamos apenas bandeira, final e validade para exibição; o número completo é tratado pelo <strong>Mercado Pago</strong>.</td><td>Loja, promotor e Mercado Pago</td></tr>
+            <tr><td>Treinamento e reputação</td><td>Progresso nos vídeos e questionários, nível, avaliações, advertências e multas.</td><td>Promotor, loja e a própria plataforma</td></tr>
+            <tr><td>Suporte e comunicações</td><td>Mensagens, chamados, protocolos e relatos de erro.</td><td>Loja e promotor</td></tr>
+            <tr><td>Dados técnicos</td><td>Endereço IP, tipo de aparelho e navegador, registros de erro, notificações push (se você ativar) e armazenamento local do navegador para manter a sessão e preferências.</td><td>Coletados automaticamente</td></tr>
+        </tbody>
+    </table>
+
+    <h2>3. Para que usamos (finalidades e bases legais)</h2>
+    <ul>
+        <li><strong>Executar o contrato</strong> (art. 7º, V): criar e gerenciar a conta, publicar e aceitar turnos, processar pagamentos, dividir o valor, creditar a carteira, permitir saques e emitir a nota de serviço.</li>
+        <li><strong>Cumprir obrigações legais e regulatórias</strong> (art. 7º, II): manter registros fiscais e financeiros, atender autoridades e exigências para menores de 18 anos.</li>
+        <li><strong>Legítimo interesse</strong> (art. 7º, IX): prevenir fraude e abuso, auditar a execução do serviço (check-in e foto), garantir a segurança da plataforma, medir qualidade e melhorar o produto.</li>
+        <li><strong>Consentimento</strong> (art. 7º, I): uso da localização do aparelho e envio de notificações push. Você pode retirar o consentimento nas configurações do aparelho ou do navegador; sem a localização, o check-in e as ofertas por proximidade não funcionam.</li>
+        <li><strong>Exercício regular de direitos</strong> (art. 7º, VI): defesa em disputas, contestações de pagamento e estornos.</li>
+    </ul>
+
+    <h2>4. Com quem compartilhamos</h2>
+    <ul>
+        <li><strong>Entre loja e promotor:</strong> a loja vê nome, nível e avaliações do promotor do turno; o promotor vê nome e endereço da loja do turno aceito. A loja não vê o CPF completo do promotor (apenas mascarado, na nota).</li>
+        <li><strong>Marcas/indústria</strong> vinculadas ao pedido podem ver a foto do check-out e o histórico de presença daquele serviço.</li>
+        <li><strong>Mercado Pago</strong> (processamento de pagamentos, Pix e cartão, e vínculo da conta do promotor por autorização OAuth, quando disponível), regido pelos termos e pela política de privacidade do próprio Mercado Pago.</li>
+        <li><strong>Provedores de infraestrutura:</strong> Google (Firebase/Firestore, Authentication, Cloud Storage, mapas) e Render (hospedagem do servidor). Eles tratam dados em nosso nome, sob contrato.</li>
+        <li><strong>Autoridades</strong>, quando houver obrigação legal ou ordem judicial.</li>
+    </ul>
+    <p>Não vendemos dados pessoais.</p>
+
+    <h2>5. Transferência internacional</h2>
+    <p>Alguns provedores acima podem armazenar ou processar dados fora do Brasil. Nesses casos adotamos as salvaguardas previstas na LGPD (art. 33), como contratos com garantias adequadas de proteção.</p>
+
+    <h2>6. Por quanto tempo guardamos</h2>
+    <p>Guardamos os dados enquanto a conta estiver ativa e pelo tempo necessário para cumprir as finalidades desta política e as obrigações legais, fiscais e de defesa em processos. Fotos de check-out e registros de presença são mantidos pelo período necessário à auditoria e a eventuais contestações do serviço. Depois disso, os dados são eliminados ou anonimizados, salvo se a lei exigir a guarda.</p>
+
+    <h2>7. Como protegemos</h2>
+    <p>Usamos conexão segura (HTTPS), cifragem de campos sensíveis (CPF, nascimento, telefone, chave Pix, dados de responsável), controle de acesso por papel (loja, promotor, administrador), registro de acessos administrativos, limites de requisições e autenticação reforçada em ações sensíveis. Nenhum sistema é infalível; em caso de incidente com risco relevante, comunicaremos você e a ANPD nos termos da lei.</p>
+
+    <h2>8. Seus direitos (art. 18 da LGPD)</h2>
+    <p>Você pode, a qualquer momento, solicitar: confirmação de que tratamos seus dados; acesso; correção; anonimização, bloqueio ou eliminação de dados desnecessários ou tratados em desconformidade; portabilidade; informação sobre compartilhamentos; informação sobre a possibilidade de não consentir e suas consequências; revogação do consentimento; e eliminação dos dados tratados com consentimento. Para exercer esses direitos escreva para <a class="p-email-link" href="#">o canal de privacidade</a>. Respondemos em prazo razoável e podemos pedir a confirmação da sua identidade. Você também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD).</p>
+
+    <h2>9. Menores de 18 anos</h2>
+    <p>O cadastro de promotores é permitido a partir de 16 anos, com autorização de um responsável legal, horário apenas diurno e restrição de alguns setores. Os dados do responsável são tratados apenas para comprovar essa autorização. Não direcionamos a plataforma a menores de 16 anos.</p>
+
+    <h2>10. Cookies e armazenamento local</h2>
+    <p>Usamos armazenamento do navegador (localStorage, sessionStorage), service worker e tokens de sessão para manter você conectado, guardar preferências e permitir o uso com internet instável. Não usamos cookies de publicidade.</p>
+
+    <h2>11. Alterações desta política</h2>
+    <p>Podemos atualizar esta política. Mudanças relevantes serão avisadas no site ou no painel, e a versão vigente estará sempre nesta página.</p>
+
+    <p class="meta">Dúvidas? Fale com o suporte pelo <a href="https://wa.me/551995350637" target="_blank" rel="noopener">WhatsApp</a> ou escreva para o canal de privacidade acima. Veja também os <a href="/#faq">Termos de Uso e perguntas frequentes</a>.</p>
+</main>
+
+<footer class="foot">
+    <div class="wrap foot-in">
+        <div class="foot-id">
+            <span class="logo">Abastece<span>Já</span></span>
+            <p class="foot-cnpj">CNPJ: <span id="f-cnpj">{{CNPJ_EMPRESA}}</span></p>
+        </div>
+        <nav aria-label="Rodapé">
+            <a href="/">Início</a>
+            <a href="/entrar">Painel da loja</a>
+            <a href="/painel-promotor">Área do promotor</a>
+        </nav>
+    </div>
+</footer>
+
+<script type="module">
+    import { EMPRESA, CNPJ_EMPRESA, EMAIL_PRIVACIDADE, marcadorPendente } from "./config.js";
+    const $ = (id) => document.getElementById(id);
+    const cnpj = [$("p-cnpj"), $("f-cnpj")];
+    for (const el of cnpj) { el.textContent = CNPJ_EMPRESA; if (marcadorPendente(CNPJ_EMPRESA)) el.classList.add("pendente"); }
+    $("p-razao").textContent = EMPRESA.razaoSocial; $("p-cidade").textContent = EMPRESA.cidade;
+    const mail = `mailto:${EMAIL_PRIVACIDADE}?subject=${encodeURIComponent("Privacidade — pedido de titular (LGPD)")}`;
+    $("p-email").textContent = EMAIL_PRIVACIDADE; $("p-email").href = mail;
+    document.querySelectorAll(".p-email-link").forEach((a) => { a.href = mail; });
+</script>
+</body>
+</html>
