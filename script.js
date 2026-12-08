@@ -472,7 +472,10 @@ async function tokenDoCartao(c) {
     if (!MP_PUBLIC_KEY) throw Object.assign(new Error("O cadastro de cartão ainda não foi habilitado (falta MP_PUBLIC_KEY em config.js)."), { code: "sem-public-key" });
     if (!window.MercadoPago) await new Promise((ok2, err2) => { const sc = document.createElement("script"); sc.src = "https://sdk.mercadopago.com/js/v2"; sc.onload = ok2; sc.onerror = () => err2(Object.assign(new Error("Não foi possível carregar o Mercado Pago."), { code: "sdk" })); document.head.appendChild(sc); });
     mpSdk = mpSdk || new window.MercadoPago(MP_PUBLIC_KEY, { locale: "pt-BR" });
-    const doc = soDigitos(perfil.documento || "");
+    // Cartões de teste do Mercado Pago exigem o CPF fictício 12345678909 como titular; cartões reais usam o documento do perfil.
+    const CARTOES_TESTE_MP = ["5031433215406351", "4235647728025682"];
+    const ehCartaoTesteMP = CARTOES_TESTE_MP.includes(c.numero);
+    const doc = ehCartaoTesteMP ? "12345678909" : soDigitos(perfil.documento || "");
     const t = await mpSdk.createCardToken({ cardNumber: c.numero, cardholderName: c.nome, cardExpirationMonth: String(c.mes).padStart(2, "0"), cardExpirationYear: String(c.ano), securityCode: c.cvv, identificationType: doc.length === 14 ? "CNPJ" : "CPF", identificationNumber: doc || undefined });
     return t.id;
 }
