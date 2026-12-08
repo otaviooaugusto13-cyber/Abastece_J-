@@ -459,6 +459,8 @@ $("btn-instalar").addEventListener("click", instalarApp);
 const luhn = (n) => { let soma = 0, alt = false; for (let i = n.length - 1; i >= 0; i--) { let d = +n[i]; if (alt) { d *= 2; if (d > 9) d -= 9; } soma += d; alt = !alt; } return n.length >= 13 && soma % 10 === 0; };
 const bandeira = (n) => /^4/.test(n) ? "Visa" : /^(5[1-5]|2[2-7])/.test(n) ? "Mastercard" : /^3[47]/.test(n) ? "Amex" : /^(636368|438935|504175|451416|636297|5067|4576|4011|506699)/.test(n) ? "Elo" : /^606282|^3841/.test(n) ? "Hipercard" : "Cartão";
 function renderCartao() {
+    const kdoc = $("k-doc");   // pré-preenche com o CPF do perfil (o usuário pode trocar se o cartão for de outra pessoa)
+    if (kdoc && !kdoc.value) { const d = soDigitos(perfil.documento || ""); if (d.length === 11) { kdoc.value = d; kdoc.dispatchEvent(new Event("input")); } }
     $("aviso-cartao").hidden = !!cartaoLoja;
     $("menu-cartao").textContent = cartaoLoja ? `· ${cartaoLoja.bandeira} •••• ${cartaoLoja.ultimos4}` : "· não cadastrado";
     const box = $("cartao-atual"); box.hidden = !cartaoLoja; $("btn-remover-cartao").hidden = !cartaoLoja;
@@ -466,35 +468,38 @@ function renderCartao() {
 }
 $("k-num").addEventListener("input", (e) => { e.target.value = soDigitos(e.target.value).slice(0, 19).replace(/(\d{4})(?=\d)/g, "$1 "); });
 $("k-val").addEventListener("input", (e) => { const d = soDigitos(e.target.value).slice(0, 4); e.target.value = d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d; });
+$("k-doc").addEventListener("input", (e) => { const d = soDigitos(e.target.value).slice(0, 14); e.target.value = d.length <= 11 ? d.replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d{1,2})$/, "$1-$2") : d.replace(/(\d{2})(\d)/, "$1.$2").replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d)/, "$1/$2").replace(/(\d{4})(\d{1,2})$/, "$1-$2"); });
+const cpfValido = (c) => { if (c.length !== 11 || /^(\d)\1+$/.test(c)) return false; for (const t of [9, 10]) { let soma = 0; for (let i = 0; i < t; i++) soma += +c[i] * (t + 1 - i); if ((soma * 10) % 11 % 10 !== +c[t]) return false; } return true; };
 $("k-cvv").addEventListener("input", (e) => { e.target.value = soDigitos(e.target.value).slice(0, 4); });
+const CARTOES_TESTE_MP = ["5031433215406351", "4235647728025682"];
 let mpSdk = null;
 async function tokenDoCartao(c) {
     if (!MP_PUBLIC_KEY) throw Object.assign(new Error("O cadastro de cartão ainda não foi habilitado (falta MP_PUBLIC_KEY em config.js)."), { code: "sem-public-key" });
     if (!window.MercadoPago) await new Promise((ok2, err2) => { const sc = document.createElement("script"); sc.src = "https://sdk.mercadopago.com/js/v2"; sc.onload = ok2; sc.onerror = () => err2(Object.assign(new Error("Não foi possível carregar o Mercado Pago."), { code: "sdk" })); document.head.appendChild(sc); });
     mpSdk = mpSdk || new window.MercadoPago(MP_PUBLIC_KEY, { locale: "pt-BR" });
     // Cartões de teste do Mercado Pago exigem o CPF fictício 12345678909 como titular; cartões reais usam o documento do perfil.
-    const CARTOES_TESTE_MP = ["5031433215406351", "4235647728025682"];
     const ehCartaoTesteMP = CARTOES_TESTE_MP.includes(c.numero);
-    const doc = ehCartaoTesteMP ? "12345678909" : soDigitos(perfil.documento || "");
+    const doc = ehCartaoTesteMP ? "12345678909" : soDigitos(c.doc || "");
     const t = await mpSdk.createCardToken({ cardNumber: c.numero, cardholderName: c.nome, cardExpirationMonth: String(c.mes).padStart(2, "0"), cardExpirationYear: String(c.ano), securityCode: c.cvv, identificationType: doc.length === 14 ? "CNPJ" : "CPF", identificationNumber: doc || undefined });
     return t.id;
 }
 $("btn-salvar-cartao").addEventListener("click", async () => {
-    ["e-k-num", "e-k-val", "e-k-cvv"].forEach((i) => ($(i).textContent = ""));
-    const numero = soDigitos($("k-num").value), nome = $("k-nome").value.trim(), cvv = $("k-cvv").value;
+    ["e-k-num", "e-k-val", "e-k-cvv", "e-k-doc"].forEach((i) => ($(i).textContent = ""));
+    const numero = soDigitos($("k-num").value), nome = $("k-nome").value.trim(), cvv = $("k-cvv").value, doc = soDigitos($("k-doc").value);
     const [mm, aa] = $("k-val").value.split("/"), mes = Number(mm), ano = 2000 + Number(aa), agora = new Date();
     let falhou = false; const e = (id, m) => { $(id).textContent = m; falhou = true; };
     if (!luhn(numero)) e("e-k-num", "Número de cartão inválido. Confira os dígitos.");
     if (!(mes >= 1 && mes <= 12) || !(ano >= 2000) || ano < agora.getFullYear() || (ano === agora.getFullYear() && mes < agora.getMonth() + 1)) e("e-k-val", "Validade inválida ou cartão vencido.");
     if (cvv.length < 3) e("e-k-cvv", "CVV inválido.");
+    if (!ehTeste && !CARTOES_TESTE_MP.includes(numero) && !cpfValido(doc) && doc.length !== 14) e("e-k-doc", "Informe o CPF do titular do cartão (somente números válidos).");
     if (nome.length < 3) { falhou = true; erro("Informe o nome impresso no cartão."); }
     if (falhou) return;
     const b = $("btn-salvar-cartao"), html = b.innerHTML; b.disabled = true; b.innerHTML = '<span class="spinner"></span> Validando…';
     try {
         // Sandbox: manda só bandeira/últimos 4/validade. Produção: manda um TOKEN gerado pelo Mercado Pago (o número nunca passa pelo nosso servidor).
-        const corpo = ehTeste ? { simulado: true, bandeira: bandeira(numero), ultimos4: numero.slice(-4), mes, ano } : { cardToken: await tokenDoCartao({ numero, nome, mes, ano, cvv }) };
+        const corpo = ehTeste ? { simulado: true, bandeira: bandeira(numero), ultimos4: numero.slice(-4), mes, ano } : { cardToken: await tokenDoCartao({ numero, nome, mes, ano, cvv, doc }) };
         await chamarFuncao("cartao/registrar", corpo);
-        ["k-num", "k-val", "k-cvv", "k-nome"].forEach((i) => ($(i).value = ""));
+        ["k-num", "k-val", "k-cvv", "k-nome", "k-doc"].forEach((i) => ($(i).value = ""));
         ok("Cartão validado e cadastrado ✓"); fechar("sheet-cartao");
     } catch (err) { console.error(err); erro(err.message && err.message !== "falha" ? err.message : "Não foi possível validar o cartão. Confira os dados."); }
     finally { b.disabled = false; b.innerHTML = html; }
