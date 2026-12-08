@@ -119,7 +119,7 @@ export const FUNCTIONS_BASE = mesmaOrigem ? location.origin : URL_RENDER;
 // ---- Cadastro de cartão (produção) ---------------------------
 // Chave PÚBLICA da aplicação no Mercado Pago (Credenciais de produção → Public Key). Pode ficar no código.
 // Sem ela, só o cartão de teste (modo sandbox) funciona. No servidor também é preciso MP_ACCESS_TOKEN.
-export const MP_PUBLIC_KEY = "APP_USR-830b59ba-703e-40f0-bc87-c77176353a651";
+export const MP_PUBLIC_KEY = "APP_USR-830b59ba-703e-40f0-bc87-c77176353a65";
 
 // Deixa disponível globalmente caso o app procure direto na janela do navegador
 if (typeof window !== 'undefined') {
