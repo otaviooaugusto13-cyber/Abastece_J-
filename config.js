@@ -15,8 +15,8 @@ export const VALOR_DIARIA_CENTAVOS = 20000;
 export const COMISSAO_PLATAFORMA_CENTAVOS = 5000;
 export const REPASSE_PROFISSIONAL_CENTAVOS = 15000;
 export const TAXA_FIXA_CENTAVOS = 0;                 // sem taxa extra para a loja
-export const HORAS_MIN_TURNO = 4;                    // suposição de negócio: ajuste aqui e em server/split.js
-export const HORAS_MAX_TURNO = 7;                    // limite estrito por turno (turnos de 4 a 7 horas)
+export const HORAS_MIN_TURNO = 1;                    // suposição de negócio: ajuste aqui e em server/split.js
+export const HORAS_MAX_TURNO = 7;                    // limite estrito por turno (turnos de 1 a 7 horas)
 export const MAX_VEZES_SEMANA_LOJA = 3;              // máx. de turnos do mesmo promotor na mesma loja por semana
 // Oferta da loja: a diária padrão acima é o PISO; a loja pode oferecer mais (teto = múltiplo do padrão, passo de R$ 1,00). Espelho de OFERTA em server/split.js;
 // o servidor devolve a faixa exata em GET /config/taxas e revalida tudo em POST /criarPedido (`npm test` confere o espelho).
