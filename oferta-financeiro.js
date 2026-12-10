@@ -10,8 +10,8 @@ const nome = (id) => NIVEIS.find((n) => n.id === id)?.nome || "Bronze";
  * HTML do detalhamento de uma oferta. `o` = { nivelId, semTaxa, bonusCentavos, liberacaoDias, restantesSemTaxa }.
  * A loja escolhe Pix ou cartão só no pagamento, então mostramos os DOIS cenários e destacamos o piso (estimativa conservadora de 5%).
  */
-export function detalheFinanceiro({ nivelId = "bronze", semTaxa = false, bonusCentavos = 0, liberacaoDias = LIBERACAO_DIAS, restantesSemTaxa = 0 } = {}) {
-    const pix = calcularDiaria(nivelId, bonusCentavos, { meio: "pix", semTaxa }), cartao = calcularDiaria(nivelId, bonusCentavos, { meio: "cartao", semTaxa }), piso = calcularDiaria(nivelId, bonusCentavos, { meio: "indefinido", semTaxa });
+export function detalheFinanceiro({ nivelId = "bronze", semTaxa = false, bonusCentavos = 0, liberacaoDias = LIBERACAO_DIAS, restantesSemTaxa = 0, valorCentavos } = {}) {
+    const pix = calcularDiaria(nivelId, bonusCentavos, { meio: "pix", semTaxa, valorCentavos }), cartao = calcularDiaria(nivelId, bonusCentavos, { meio: "cartao", semTaxa, valorCentavos }), piso = calcularDiaria(nivelId, bonusCentavos, { meio: "indefinido", semTaxa, valorCentavos });
     const rotPlat = semTaxa ? `Taxa da plataforma (Abastece Já) · 0% — turno promocional` : `Taxa da plataforma (Abastece Já) · ${pctTxt(pix.pct)} (${esc(nome(nivelId))})`;
     const l = (rot, a, b, cls = "") => `<tr class="${cls}"><th scope="row">${rot}</th><td>${a}</td><td>${b}</td></tr>`;
     return `<div class="card flat mb fin-oferta" id="fin-oferta">

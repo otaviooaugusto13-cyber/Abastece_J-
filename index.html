@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <title>Abastece Já — Painel da loja</title>
     <meta name="description" content="Peça promotores e repositores para sua loja em minutos. Pagamento por Pix com nota automática.">
     <meta property="og:title" content="Abastece Já — reposição sob demanda para o varejo">
@@ -147,14 +147,24 @@
                 <div class="field"><label for="p-saida">Saída</label><input id="p-saida" type="time" value="12:00"><span class="msg-erro" id="e-saida"></span></div>
             </div>
 
+            <div class="field" id="campo-valor">
+                <label for="p-valor">Valor da diária <small>(você pode oferecer mais que o mínimo)</small></label>
+                <div class="input-moeda"><span class="moeda-pref" aria-hidden="true">R$</span><input id="p-valor" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done" maxlength="6" placeholder="200" aria-describedby="dica-valor e-valor"></div>
+                <div class="chips valor-atalhos" role="group" aria-label="Atalhos de valor">
+                    <button type="button" class="chip" data-valor-add="1000">+ R$ 10</button>
+                    <button type="button" class="chip" data-valor-add="2000">+ R$ 20</button>
+                    <button type="button" class="chip" data-valor-add="5000">+ R$ 50</button>
+                    <button type="button" class="chip" data-valor-add="0" id="valor-padrao">Valor padrão</button>
+                </div>
+            </div>
             <p class="muted small" id="dica-valor" style="margin:-4px 0 10px"></p>
 
             <div class="split-card" id="split-card" hidden>
                 <div class="linha"><span>Duração do turno</span><strong id="sc-horas">—</strong></div>
-                <div class="linha"><span>Valor do serviço</span><strong id="sc-valor">—</strong></div>
+                <div class="linha"><span>Valor da diária</span><strong id="sc-valor">—</strong></div>
                 <div class="linha total"><span>Você paga</span><strong id="sc-total">—</strong></div>
             </div>
-            <span class="msg-erro" id="e-valor"></span>
+            <span class="msg-erro" id="e-valor" role="alert"></span>
 
             <button class="btn btn-primary" id="btn-enviar">🚀 Solicitar promotores na região</button>
             <p class="muted small center mt">Turnos de 4 a 7 horas. O pagamento é feito depois, pelo site. A nota é gerada automaticamente.</p>

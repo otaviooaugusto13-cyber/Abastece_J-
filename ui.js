@@ -24,7 +24,23 @@ export const ok = (m) => toast(m, "ok");
 export const erro = (m) => toast(m, "erro");
 
 // ---- Tema: segue o sistema por padrão; escolha manual fica salva ----
+/**
+ * Teclado virtual no celular: (1) o campo focado rola para o centro da área visível quando o teclado termina de abrir (antes ficava escondido atrás dele
+ * em formulários e sheets longos); (2) --kb = altura do teclado, usada pelos sheets para ganhar espaço de rolagem no iOS, onde o layout não encolhe.
+ * (O <meta viewport> também declara interactive-widget=resizes-content, que faz o Chrome Android encolher o layout com o teclado.)
+ */
+export function ligarTecladoVirtual() {
+    if (typeof document === "undefined" || document.documentElement.dataset.teclado) return; document.documentElement.dataset.teclado = "1";
+    const campo = (el) => el?.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=range]),textarea,select");
+    let t = null;
+    document.addEventListener("focusin", (e) => { if (!campo(e.target)) return; clearTimeout(t); t = setTimeout(() => { try { if (document.activeElement === e.target) e.target.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (err) { /* navegador antigo */ } }, 320); });
+    const vv = window.visualViewport; if (!vv) return;
+    const medir = () => document.documentElement.style.setProperty("--kb", `${Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))}px`);
+    vv.addEventListener("resize", medir); vv.addEventListener("scroll", medir); medir();
+}
+
 export function iniciarTema() {
+    ligarTecladoVirtual();
     let t = null;
     try { t = localStorage.getItem("abastece_tema"); } catch (e) {}
     const claro = t ? t === "claro" : window.matchMedia?.("(prefers-color-scheme: light)").matches;

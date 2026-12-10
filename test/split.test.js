@@ -43,6 +43,15 @@ assert.equal(srv.PADRAO.horasMax, 7); assert.equal(cfg.HORAS_MAX_TURNO, 7);
 for (let m = 1; m <= 600; m++) { assert.deepEqual(core.calcularTurno(m), srv.calcularTurno(m)); assert.equal(core.validarTurno("08:00", `${String(8 + Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`.replace(/^(2[4-9]|[3-9]\d)/, "23")), srv.validarTurno("08:00", `${String(8 + Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`.replace(/^(2[4-9]|[3-9]\d)/, "23"))); }
 assert.equal(core.calcularTurno(240).total, 20000);
 
+// 3b) oferta da loja: espelho navegador × servidor (piso = padrão, teto, passo, validação e divisão proporcional)
+assert.equal(cfg.OFERTA_TETO_MULTIPLO, srv.OFERTA.tetoMultiplo); assert.equal(cfg.OFERTA_PASSO_CENTAVOS, srv.OFERTA.passoCentavos); assert.equal(cfg.DIARIA_MAX_CENTAVOS, srv.LIMITES.diariaCentavos[1]);
+assert.deepEqual(core.limitesOferta(), srv.limitesOferta()); assert.deepEqual(srv.limitesOferta(), { min: 20000, max: 100000, passo: 100 });
+for (const v of [undefined, null, 0, -1, 19900, 20000, 25000, 25050, 100000, 100100, 25000.5, "25000", NaN, Infinity]) {
+  const s1 = srv.validarOferta(v).erro === "", c1 = core.validarOferta(v) === ""; if (v !== undefined && v !== null) assert.equal(c1, s1, `validarOferta diverge para ${String(v)}`); }
+for (const v of [20000, 25000, 33300, 100000]) for (const n of ["bronze", "ouro"]) for (const meio of ["pix", "cartao", "indefinido"]) {
+  const a = core.calcularTurno(300, v), b = srv.calcularTurno(300, srv.cfgComValor(srv.PADRAO, v)); assert.deepEqual(a, b);
+  assert.deepEqual(core.calcularDiaria(n, 0, { meio, valorCentavos: v }), srv.calcularDiaria(srv.cfgComValor(srv.PADRAO, v), n, 0, { meio })); }
+assert.equal(core.calcularTurno(300, 25000).total, 25000);
 // 4) limites de turno (4–7 h)
 assert.equal(core.validarTurno("08:00", "12:00"), ""); assert.equal(core.validarTurno("08:00", "15:00"), "");
 assert.match(core.validarTurno("08:00", "11:59"), /mínimo/); assert.match(core.validarTurno("08:00", "15:01"), /máximo/); assert.match(core.validarTurno("12:00", "08:00"), /depois da entrada/);

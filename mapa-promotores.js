@@ -9,7 +9,13 @@ import { auth, consultar } from "./firebase.js";
 import { RAIO, EVENTO_RAIO } from "./raio.js";
 import { criarMapaGoogle } from "./google-map.js";
 import { GOOGLE_MAPS_KEY as CHAVE_GOOGLE, MAPA_PROVEDOR } from "./config.js";
-const GOOGLE_MAPS_KEY = MAPA_PROVEDOR === "google" ? CHAVE_GOOGLE : "";   // "osm" (padrão) ignora a chave: evita o Google em modo de desenvolvimento (sem faturamento)
+// Provedor: config.js (MAPA_PROVEDOR) ou, para diagnóstico, ?mapa=osm | ?mapa=google na URL. "google" usa a chave e, se o Google falhar ou recusar a chave,
+// cai sozinho no OpenStreetMap (a tela nunca fica sem mapa). "osm" ignora a chave (sem faturamento do Google).
+const PROVEDOR = (() => { try { const p = new URLSearchParams(location.search).get("mapa"); return p === "osm" || p === "google" ? p : MAPA_PROVEDOR; } catch (e) { return MAPA_PROVEDOR; } })();
+const GOOGLE_MAPS_KEY = PROVEDOR === "google" ? CHAVE_GOOGLE : "";
+const CENTRO_PADRAO = { lat: -22.4358, lng: -46.8231 };   // Itapira/SP (sede): só enquanto a loja não definiu a localização; nada é desenhado nesse ponto
+// Motivos legíveis (antes só iam para o console do navegador, onde a loja nunca olha)
+const MOTIVOS = { "sem-chave": "Chave do Google Maps ausente", bloqueado: "O Google Maps foi bloqueado (rede, bloqueador de anúncios ou CSP)", "tempo-esgotado": "O Google Maps demorou demais para responder", indisponivel: "O Google Maps não inicializou", auth: "O Google recusou a chave do mapa (confira restrição de domínio, API ativada e faturamento)" };
 
 const A_CADA_MS = 6000;
 // O Leaflet, os blocos do mapa e o tema escuro agora vêm do DarkMap (dark-map.js).
@@ -22,13 +28,16 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
     if (!raiz) return { parar() {} };
     raiz.textContent = "";
     const topo = el("div", "mp-topo"), tit = el("div", "mp-tit"), conta = el("strong", "mp-conta", "Procurando promotores…"), sub = el("span", "muted small mp-sub");
-    conta.setAttribute("aria-live", "polite"); tit.append(el("span", "mp-ico", "🚗"), conta); topo.append(tit, sub);
+    conta.setAttribute("aria-live", "polite"); tit.append(el("span", "mp-ico", "🚗"), conta);
+    const diag = el("span", "small mp-diag"); diag.hidden = true; diag.setAttribute("role", "status");   // motivo de o mapa estar no modo reserva/indisponível
+    topo.append(tit, sub, diag);
+    const avisarMapa = (t) => { diag.textContent = t || ""; diag.hidden = !t; };
     const area = el("div", "mp-area"), mapaEl = el("div", "mp-mapa"), vazio = el("div", "mp-vazio"); mapaEl.setAttribute("role", "region"); mapaEl.setAttribute("aria-label", "Mapa dos promotores online por perto");
     const vazioTxt = el("p", "small"), vazioBtn = el("button", "btn btn-primary btn-sm", "Definir localização da loja"); vazioBtn.type = "button"; vazioBtn.hidden = true;
     vazioBtn.addEventListener("click", () => aoDefinirLocal?.()); vazio.append(vazioTxt, vazioBtn); vazio.hidden = true; area.append(mapaEl, vazio);
     raiz.append(topo, area, el("p", "muted small mp-credito", "Posições aproximadas (cerca de 100 m) e sem identificação, por privacidade. Mapa © " + (GOOGLE_MAPS_KEY ? "Google" : "OpenStreetMap") + "."));
 
-    let mp = null, usarGoogle = !!GOOGLE_MAPS_KEY, criando = null, ultima = null, timer = null, noAr = false, emVoo = false, falhaMapa = false;   // mp = adaptador do mapa (Google ou OpenStreetMap)
+    let mp = null, usarGoogle = !!GOOGLE_MAPS_KEY, criando = null, ultima = null, timer = null, noAr = false, emVoo = false, falhaMapa = false, mapaSemLoja = false;   // mp = adaptador do mapa (Google ou OpenStreetMap)
 
     function texto(r) {
         const km = r.raioKm;
@@ -39,15 +48,15 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
         else { conta.textContent = `${plural(r.total)} em até ${km} km`; vazio.hidden = true; }
     }
     /** Mapa OpenStreetMap (Leaflet via dark-map.js): reserva quando não há chave do Google ou quando o Google falha. */
-    async function adaptadorLeaflet(loja) {
+    async function adaptadorLeaflet(loja, semLoja = false) {
         const { DarkMap } = await import("./dark-map.js");   // sob demanda: se o arquivo não existir, só o mapa de reserva falha (falhaMapa) — o login e o painel não dependem dele
-        const dm = await DarkMap.create(mapaEl, { center: [loja.lat, loja.lng], zoom: 12, zoomControl: true, scrollWheelZoom: false, locateButton: false, attributionPosition: "bottomright" });
+        const dm = await DarkMap.create(mapaEl, { center: [loja.lat, loja.lng], zoom: 12, zoomControl: true, scrollWheelZoom: false, locateButton: false, attributionPosition: "bottomright", aoFalharTiles: () => avisarMapa("Os blocos do mapa não carregaram (internet fraca ou bloqueio de conteúdo). Os promotores continuam sendo contados acima.") });
         const L = dm.L, mapa = dm.map, pins = new Map(); let kmDesenhado = null;
-        L.marker([loja.lat, loja.lng], { icon: L.divIcon({ className: "mp-loja", html: "<span>🏪</span>", iconSize: [34, 34], iconAnchor: [17, 17] }), keyboard: false, interactive: false, zIndexOffset: 500 }).addTo(mapa);
-        const circulo = L.circle([loja.lat, loja.lng], { radius: RAIO.raioKm * 1000, color: "#FFD13B", weight: 2, fillColor: "#FFD13B", fillOpacity: 0.08 }).addTo(mapa);
+        if (!semLoja) L.marker([loja.lat, loja.lng], { icon: L.divIcon({ className: "mp-loja", html: "<span>🏪</span>", iconSize: [34, 34], iconAnchor: [17, 17] }), keyboard: false, interactive: false, zIndexOffset: 500 }).addTo(mapa);
+        const circulo = semLoja ? null : L.circle([loja.lat, loja.lng], { radius: RAIO.raioKm * 1000, color: "#FFD13B", weight: 2, fillColor: "#FFD13B", fillOpacity: 0.08 }).addTo(mapa);
         return {
             raio(km) {
-                if (kmDesenhado === km) return;
+                if (!circulo || kmDesenhado === km) return;
                 circulo.setRadius(km * 1000); kmDesenhado = km;
                 mapa.fitBounds(circulo.getBounds(), { padding: [10, 10], animate: true });
             },
@@ -69,19 +78,21 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
             destruir() { dm.destroy?.(); mapaEl.textContent = ""; }
         };
     }
-    /** O Google recusou a chave (ou caiu) depois de criado: troca para o OpenStreetMap e redesenha. */
+    /** O Google recusou a chave (ou caiu) depois de criado: troca para o OpenStreetMap e redesenha, dizendo o motivo na tela. */
     async function voltarParaReserva() {
-        usarGoogle = false; mp?.destruir?.(); mp = null; criando = null;
-        if (ultima && !ultima.semLocalizacao && ultima.loja) await desenhar(ultima);
+        usarGoogle = false; mp?.destruir?.(); mp = null; criando = null; avisarMapa(`${MOTIVOS.auth}. Mostrando o mapa alternativo.`);
+        if (ultima) await desenhar(ultima);
     }
-    async function garantirMapa(loja) {
+    async function garantirMapa(loja, semLoja = false) {
+        if (mp && mapaSemLoja && !semLoja) { mp.destruir?.(); mp = null; criando = null; }   // a loja acabou de definir o local: recria o mapa já com pin e raio
         if (mp || falhaMapa) return !!mp;
         criando ||= (async () => {
             if (usarGoogle) {
-                try { mp = await criarMapaGoogle(mapaEl, { chave: GOOGLE_MAPS_KEY, centro: loja, carroSvg: CARRO, aoFalhar: voltarParaReserva }); document.querySelectorAll(".mapa-credito, .sm-rodape").forEach((e) => { e.textContent = e.textContent.replace("OpenStreetMap", "Google"); }); return; }
-                catch (e) { console.warn("[mapa] Google Maps indisponível, usando o mapa de reserva:", e?.message || e); usarGoogle = false; }                                   // sem rede/CSP/chave: cai para o OpenStreetMap
+                try { mp = await criarMapaGoogle(mapaEl, { chave: GOOGLE_MAPS_KEY, centro: loja, carroSvg: CARRO, aoFalhar: voltarParaReserva, semLoja }); mapaSemLoja = semLoja; avisarMapa(""); document.querySelectorAll(".mapa-credito, .sm-rodape").forEach((e) => { e.textContent = e.textContent.replace("OpenStreetMap", "Google"); }); return; }
+                catch (e) { const m = MOTIVOS[e?.message] || "O Google Maps não carregou"; console.warn("[mapa] Google Maps indisponível, usando o mapa de reserva:", e?.message || e); avisarMapa(`${m}. Mostrando o mapa alternativo.`); usarGoogle = false; }   // sem rede/CSP/chave: cai para o OpenStreetMap
             }
-            try { mp = await adaptadorLeaflet(loja); } catch (e) { console.error("[mapa] o mapa de reserva também falhou:", e?.message || e); falhaMapa = true; mapaEl.hidden = true; sub.textContent = "Mapa indisponível agora (veja o console do navegador)"; }
+            try { mp = await adaptadorLeaflet(loja, semLoja); mapaSemLoja = semLoja; }
+            catch (e) { console.error("[mapa] o mapa de reserva também falhou:", e?.message || e); falhaMapa = true; mapaEl.hidden = true; area.classList.add("mp-sem-mapa"); avisarMapa(`Mapa indisponível agora (${MOTIVOS[e?.message] || "falha ao carregar o mapa"}). A contagem de promotores continua valendo.`); }
         })();
         await criando; criando = null;
         if (mp) setTimeout(() => mp?.invalidar(), 150);
@@ -92,7 +103,7 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
 
     async function desenhar(r) {
         ultima = r; texto(r);
-        if (r.semLocalizacao || !r.loja) return;
+        if (r.semLocalizacao || !r.loja) { await garantirMapa(CENTRO_PADRAO, true); return; }   // sem local da loja: mostra o mapa para navegar (antes a tela ficava sem mapa nenhum) e o botão "Definir localização"
         if (await garantirMapa(r.loja)) { ajustarRaio(r.raioKm); desenharPins(r.pins || []); }
     }
     /** Efeito imediato quando o admin muda o raio: ajusta o círculo e esconde quem ficou de fora, antes mesmo da resposta do servidor. */

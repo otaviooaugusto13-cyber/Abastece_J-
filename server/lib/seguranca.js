@@ -20,8 +20,8 @@ function cabecalhos({ extraConnect = [] } = {}) {
     "img-src 'self' data: blob: https://*.googleusercontent.com https://i.ytimg.com https://*.basemaps.cartocdn.com https://tile.openstreetmap.org https://maps.googleapis.com https://maps.gstatic.com https://*.ggpht.com",   // + blocos do mapa (OpenStreetMap; CARTO mantido por compatibilidade)
     "media-src 'self' https: blob:",
     "worker-src 'self' blob:",   // o Google Maps usa workers por blob:
-    `connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://api.mercadopago.com ${extraConnect.join(" ")}`.trim(),
-    `frame-src 'self' https://accounts.google.com https://apis.google.com https://content.googleapis.com https://*.firebaseapp.com https://www.youtube-nocookie.com https://www.youtube.com https://*.mercadopago.com https://*.mercadopago.com.br ${origemTesteEneagrama()}`.trim(),
+    `connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://api.mercadopago.com https://*.mercadopago.com https://*.mercadolibre.com wss://*.firebaseio.com ${extraConnect.join(" ")}`.trim(),   // + SDK do Mercado Pago (tokenização/telemetria)
+    `frame-src 'self' https://accounts.google.com https://apis.google.com https://content.googleapis.com https://*.firebaseapp.com https://www.youtube-nocookie.com https://www.youtube.com https://*.mercadopago.com https://*.mercadopago.com.br https://*.mercadolibre.com ${origemTesteEneagrama()}`.trim(),
     "upgrade-insecure-requests"
   ].join("; ");
   return (req, res, next) => {

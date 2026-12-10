@@ -71,10 +71,50 @@ t("diária v2: bruto R$200 → taxa do Mercado Pago primeiro, comissão do níve
   for (const [e, s] of [["08:00", "12:00"], ["08:00", "15:00"]]) assert.equal(S.validarTurno(e, s), "");
   assert.match(S.validarTurno("08:00", "11:59"), /mínimo/); assert.match(S.validarTurno("08:00", "15:01"), /máximo/);
 });
-t("o cliente não consegue definir o preço do pedido", async () => {
+t("o cliente não injeta preço: campos de divisão são ignorados e valor fora da faixa é recusado", async () => {
   await lojaComCartao();
-  const r = await chamar("POST", "/criarPedido", { token: "lojaA", body: { loja: "Mercado A — Rua 1", data: dia(2), entrada: "08:00", saida: "12:00", foco: "Mercearia", valor: 1, valorCentavos: 1, total: 1 } });
+  const base = { loja: "Mercado A — Rua 1", data: dia(2), entrada: "08:00", saida: "12:00", foco: "Mercearia" };
+  // campos que o cliente NUNCA controla (valor, total, comissão, repasse, split) são ignorados: vale o padrão
+  const r = await chamar("POST", "/criarPedido", { token: "lojaA", body: { ...base, valor: 1, total: 1, comissao: 0, promotor: 99999, split: { total: 1 } } });
   ok(r); assert.equal(r.json.total, 20000); const p = await get("solicitacoes", r.json.id); assert.equal(p.valorPromotorCentavos, 14250);   // piso: Bronze, taxa MP estimada em 5%
+  // valores inválidos no campo oficial: abaixo do piso, acima do teto, fora do passo, tipos errados
+  for (const v of [1, 0, -20000, 19900, 100100, 25050, 25000.5, "25000", "250", null === 0, [], {}, true, 1e21])
+    if (v !== false) falha(await chamar("POST", "/criarPedido", { token: "lojaA", body: { ...base, valorCentavos: v } }), 400, "valor-invalido");
+  assert.equal((await ctx.db.collection("solicitacoes").get()).size, 1, "pedido inválido não pode deixar rastro");
+});
+t("oferta acima do padrão: R$ 250 vale no resumo, no pedido congelado, no aceite, na cobrança, no split e na carteira", async () => {
+  await semear({ treinado: true }); await lojaComCartao();
+  const r = await chamar("POST", "/criarPedido", { token: "lojaA", body: { loja: "Mercado A — Rua 1", data: dia(2), entrada: "06:00", saida: "12:00", foco: "Mercearia", valorCentavos: 25000 } });
+  ok(r); assert.equal(r.json.valor, 25000); assert.equal(r.json.total, 25000);
+  const sid = r.json.id, ped = await get("solicitacoes", sid); assert.equal(ped.valorCentavos, 25000);
+  assert.equal((await get("solicitacoes_financeiro", sid)).total, 25000);
+  const congelado = (await get("pagamentos_internos", sid)).split; assert.equal(congelado.valor, 25000); assert.equal(congelado.promotor + congelado.app + congelado.taxaMp, congelado.total);
+  assert.ok(ped.valorPromotorCentavos > 14250, "o promotor vê mais do que no padrão");
+  // mudar o padrão depois NÃO mexe no pedido já criado (preço congelado)
+  ok(await chamar("POST", "/aceitarTurno", { token: "prom1", body: { solicitacaoId: sid } }));
+  const aceito = await get("solicitacoes", sid); assert.equal(aceito.status, "aceita");
+  // divisão no aceite = nível + turno promocional (1º turno: comissão 0%) sobre os R$ 250: 250 − 5% (estimativa MP) = 237,50
+  assert.equal(aceito.valorPromotorCentavos, 23750);
+  // pagamento: o MP precisa cobrar R$ 250,00 exatamente; R$ 200 (valor padrão) é divergente
+  falha(await pagar(sid, { transaction_amount: 200 }), 400, "valor-divergente");
+  assert.notEqual((await get("solicitacoes", sid)).status, "paga");
+  ok(await pagar(sid, { transaction_amount: 250 }));
+  const fin = await get("solicitacoes", sid); assert.equal(fin.status, "paga");
+  const cart = await get("carteiras", "prom1"); assert.ok(cart.pendenteCentavos >= 23000 && cart.pendenteCentavos <= 25000, "carteira recebe o líquido sobre R$ 250: " + cart.pendenteCentavos);
+  const pg = (await get("pagamentos_internos", sid)).split; assert.equal(pg.promotor + pg.app + pg.taxaMp, 25000, "nada some, nada sobra");
+});
+t("criarPedido idempotente: duplo envio (sequencial e concorrente) com a mesma chave cria UM pedido; chaves e lojas diferentes não colidem", async () => {
+  await lojaComCartao(); E.claimsStore.lojaB = { role: "loja" }; await set("cartoes", "lojaB", { uid: "lojaB", status: "ativo", ultimos4: "1111" }); await set("contratantes", "lojaB", { uid: "lojaB", localizacao: { lat: -22.43, lng: -46.82, cidade: "Itapira", uf: "SP" } });
+  const corpo = (k, extra = {}) => ({ loja: "Mercado A — Rua 1", data: dia(2), entrada: "08:00", saida: "12:00", foco: "Mercearia", chaveEnvio: k, ...extra });
+  const K = "chave-teste-0123456789";
+  const [r1, r2] = await Promise.all([chamar("POST", "/criarPedido", { token: "lojaA", body: corpo(K) }), chamar("POST", "/criarPedido", { token: "lojaA", body: corpo(K) })]);
+  ok(r1); ok(r2); assert.equal(r1.json.id, r2.json.id); assert.equal([r1, r2].filter((r) => r.json.repetido).length, 1);
+  assert.equal((await ctx.db.collection("solicitacoes").get()).size, 1);
+  const r3 = await chamar("POST", "/criarPedido", { token: "lojaA", body: corpo(K) }); ok(r3); assert.equal(r3.json.id, r1.json.id); assert.equal(r3.json.repetido, true);
+  const r4 = await chamar("POST", "/criarPedido", { token: "lojaA", body: corpo("outra-chave-9876543210") }); ok(r4); assert.notEqual(r4.json.id, r1.json.id);
+  const r5 = await chamar("POST", "/criarPedido", { token: "lojaB", body: corpo(K) }); ok(r5); assert.notEqual(r5.json.id, r1.json.id, "mesma chave em outra loja é outro pedido (sem IDOR)");
+  falha(await chamar("POST", "/criarPedido", { token: "lojaA", body: corpo("curta") }), 400, "dados-invalidos");
+  falha(await chamar("POST", "/criarPedido", { token: "lojaA", body: corpo("x".repeat(100)) }), 400, "dados-invalidos");
 });
 t("pagamento aprovado credita o líquido do promotor (carência) e é idempotente; 1º turno = comissão 0%", async () => {
   const sid = await cenarioPago();
@@ -588,9 +628,71 @@ t("admin exclui loja: cancela pedidos não pagos, remove cartão e credenciais, 
 const NOVAS = { diariaCentavos: 25000, comissaoCentavos: 5000, repasseCentavos: 20000, taxaFixaCentavos: 500, horasMin: 2, horasMax: 8, maxSemana: 3 };
 const salvarTaxas = (corpo = NOVAS, token = "adm") => chamar("PUT", "/admin/taxas", { token, body: corpo });
 
+// ---- cartão (Mercado Pago): tokenização → cliente → cartão, com falhas reais da API ----
+const mpRota = (rotas, log = []) => { global.fetch = async (url, init = {}) => { const k = `${init.method || "GET"} ${String(url).replace("https://api.mercadopago.com", "")}`; log.push(k); const h = rotas[k] ?? Object.entries(rotas).find(([p]) => k.startsWith(p))?.[1]; const v = typeof h === "function" ? h(init, log) : h; if (!v) return { ok: false, status: 404, json: async () => ({}) }; return { ok: v.status ? v.status < 400 : true, status: v.status || 200, json: async () => v.corpo ?? v }; }; return log; };
+const CARD = { id: "card1", last_four_digits: "3704", expiration_month: 12, expiration_year: 2030, payment_method: { name: "visa" } };
+t("cartão: tokeniza → cria cliente → salva cartão; só dados de exibição vão para o cartoes; IDs do gateway ficam no privado", async () => {
+  await lojaComCartao(); await ctx.db.collection("cartoes").doc("lojaA").delete();
+  const log = mpRota({ "GET /v1/customers/search": { results: [] }, "POST /v1/customers": { id: "cus1" }, "POST /v1/customers/cus1/cards": CARD });
+  const r = await chamar("POST", "/cartao/registrar", { token: "lojaA", body: { cardToken: "abcdef1234567890abcdef1234567890" } }); ok(r);
+  assert.deepEqual(r.json.cartao, { bandeira: "visa", ultimos4: "3704", mes: 12, ano: 2030 });
+  assert.equal((await get("cartoes", "lojaA")).status, "ativo"); assert.equal((await get("cartoes_privado", "lojaA")).mpCardId, "card1");
+  assert.ok(!JSON.stringify(await get("cartoes", "lojaA")).includes("cus1"), "id do gateway não pode ir para o doc legível pelo cliente");
+  assert.ok(log.includes("POST /v1/customers/cus1/cards"));
+});
+t("cartão: token inválido/curto e corpo malformado são recusados antes de falar com o Mercado Pago", async () => {
+  await lojaComCartao(); const log = mpRota({});
+  for (const cardToken of [undefined, "", "curto", "tem espaço e <script>", 123, { a: 1 }, "x".repeat(300)]) { const r = await chamar("POST", "/cartao/registrar", { token: "lojaA", body: { cardToken } }); assert.ok([400].includes(r.status), `token ${JSON.stringify(cardToken)} → ${r.status}`); }
+  assert.equal(log.length, 0, "nada pode ir ao gateway com token inválido");
+  falha(await chamar("POST", "/cartao/registrar", { body: { cardToken: "abcdef1234567890" } }), 401, "nao-autenticado");
+  falha(await chamar("POST", "/cartao/registrar", { token: "prom1", body: { cardToken: "abcdef1234567890" } }), 403, "sem-permissao");
+});
+t("cartão: o MESMO cartão já existente no Mercado Pago (removido só aqui) não trava mais: limpa o antigo e tenta de novo", async () => {
+  await lojaComCartao(); let tentativas = 0;
+  const log = mpRota({ "GET /v1/customers/search": { results: [{ id: "cus1" }] }, "GET /v1/customers/cus1/cards": [{ id: "velho" }],
+    "DELETE /v1/customers/cus1/cards/velho": {}, "POST /v1/customers/cus1/cards": () => (++tentativas === 1 ? { status: 400, corpo: { cause: [{ code: "101" }] } } : CARD) });
+  const r = await chamar("POST", "/cartao/registrar", { token: "lojaA", body: { cardToken: "abcdef1234567890abcdef" } }); ok(r);
+  assert.equal(tentativas, 2); assert.ok(log.includes("DELETE /v1/customers/cus1/cards/velho"));
+});
+t("cartão: recusa real do Mercado Pago vira mensagem clara (422), sem vazar corpo bruto, e NÃO ativa o cartão", async () => {
+  await lojaComCartao(); await ctx.db.collection("cartoes").doc("lojaA").delete();
+  mpRota({ "GET /v1/customers/search": { results: [{ id: "cus1" }] }, "GET /v1/customers/cus1/cards": [], "POST /v1/customers/cus1/cards": { status: 400, corpo: { cause: [{ code: "2067" }], message: "dados internos do gateway" } } });
+  const r = await chamar("POST", "/cartao/registrar", { token: "lojaA", body: { cardToken: "abcdef1234567890abcdef" } });
+  falha(r, 422, "cartao-recusado"); assert.match(r.json.erro, /não aceitou este cartão/); assert.ok(!JSON.stringify(r.json).includes("dados internos"));
+  assert.equal(await get("cartoes", "lojaA"), undefined);
+});
+t("cartão: credencial recusada pelo MP (401) é distinguida de cartão ruim; e duas tentativas simultâneas não criam dois cartões", async () => {
+  await lojaComCartao(); await ctx.db.collection("cartoes").doc("lojaA").delete();
+  mpRota({ "GET /v1/customers/search": { status: 401, corpo: {} } });
+  const r = await chamar("POST", "/cartao/registrar", { token: "lojaA", body: { cardToken: "abcdef1234567890abcdef" } }); assert.equal(r.status, 502); assert.match(r.json.erro, /credencial/);
+  let criados = 0; mpRota({ "GET /v1/customers/search": async () => { await new Promise((ok2) => setTimeout(ok2, 30)); return { results: [{ id: "cus1" }] }; }, "POST /v1/customers/cus1/cards": () => { criados++; return CARD; } });
+  const [a, b2] = await Promise.all([1, 2].map(() => chamar("POST", "/cartao/registrar", { token: "lojaA", body: { cardToken: "abcdef1234567890abcdef" } })));
+  assert.deepEqual([a.status, b2.status].sort(), [200, 409].sort(), JSON.stringify([a.json, b2.json])); assert.equal(criados, 1);
+});
+t("cartão: remover apaga também no Mercado Pago e libera recadastro; config pública entrega a public key e a regra", async () => {
+  await lojaComCartao(); await set("cartoes_privado", "lojaA", { uid: "lojaA", mpCustomerId: "cus1", mpCardId: "card1" });
+  const log = mpRota({ "DELETE /v1/customers/cus1/cards/card1": {} });
+  ok(await chamar("POST", "/cartao/remover", { token: "lojaA", body: {} })); assert.ok(log.includes("DELETE /v1/customers/cus1/cards/card1"));
+  assert.equal((await get("cartoes", "lojaA")).status, "removido"); assert.equal(await get("cartoes_privado", "lojaA"), undefined);
+  const c = await chamar("GET", "/config/pagamentos"); ok(c); assert.equal(c.json.exigeCartao, true); assert.equal(typeof c.json.publicKey, "string");
+});
+t("pagamento duplicado: segundo pagamento aprovado para pedido já pago não credita de novo e vai para revisão humana", async () => {
+  const sid = await cenarioPago(); const antes = (await get("carteiras", "prom1")).pendenteCentavos;
+  mpMock({ "GET /v1/payments/888": pgMP(sid, { id: 888 }) });
+  ok(await chamar("POST", "/confirmarPagamento", { token: "lojaA", body: { solicitacaoId: sid, paymentId: "888" } }));
+  assert.equal((await get("carteiras", "prom1")).pendenteCentavos, antes, "não pode creditar duas vezes");
+  const rev = await get("pagamentos_revisao", "888"); assert.equal(rev.codigo, "pagamento-duplicado"); assert.equal(rev.pedidoId, sid); assert.equal(rev.status, "pendente");
+  ok(await chamar("POST", "/confirmarPagamento", { token: "lojaA", body: { solicitacaoId: sid, paymentId: "777" } }));   // reenviar o pagamento legítimo não gera revisão
+  assert.equal(await get("pagamentos_revisao", "777"), undefined);
+});
+t("arquivos estáticos: lista de permissão — código do servidor, patches, docs e dotfiles nunca são públicos", async () => {
+  const { caminhoPublico: c } = require("../server/lib/estatico");
+  for (const p of ["/", "/index.html", "/config.js", "/core.js", "/style.css", "/sw.js", "/manifest.json", "/assets/logo.png", "/icons/icon.svg", "/cs-app/index.html", "/cs-app/assets/app.js"]) assert.ok(c(p), "deveria servir " + p);
+  for (const p of ["/server.js", "/cripto.js", "/backend/server/server.js", "/backend/pagar.js", "/mnt/user-data/outputs/x.js", "/flutter/main.js", "/painel-suporte/api.js", "/painel-root/logica.js", "/painel-ti-react/x.js", "/server/server.js", "/server/lib/seguranca.js", "/test/backend.test.cjs", "/docs/a.html", "/cs/web/x.js", "/render.yaml", "/README.md", "/firestore.rules", "/storage.rules", "/package.json", "/alteracoes-em-arquivos-existentes.patch", "/.env", "/.git/config", "/assets/.env", "/assets/../server/server.js", "/Backend/pagar.js", "/outra-pasta/x.js", "//etc/passwd", "/a b.js", "/x.js%00.png"]) assert.ok(!c(p), "NÃO pode servir " + p);
+});
 t("taxas: sem nada configurado o app recebe o padrão 200/50/150 sem precisar de login", async () => {
   const r = await chamar("GET", "/config/taxas"); ok(r);
-  assert.deepEqual(r.json, { diariaCentavos: 20000, comissaoCentavos: 5000, repasseCentavos: 15000, taxaFixaCentavos: 0, horasMin: 4, horasMax: 7, maxSemana: 3, versao: 0 });
+  assert.deepEqual(r.json, { diariaCentavos: 20000, comissaoCentavos: 5000, repasseCentavos: 15000, taxaFixaCentavos: 0, horasMin: 4, horasMax: 7, maxSemana: 3, versao: 0, ofertaMinCentavos: 20000, ofertaMaxCentavos: 100000, ofertaPassoCentavos: 100 });
 });
 t("taxas: só o admin lê os metadados e só o admin altera (sem login 401, loja/promotor 403)", async () => {
   falha(await chamar("GET", "/admin/taxas"), 401, "nao-autenticado");
@@ -602,7 +704,7 @@ t("taxas: só o admin lê os metadados e só o admin altera (sem login 401, loja
 t("taxas: admin salva → grava no banco, versão sobe, rota pública reflete na hora e a auditoria guarda antes/depois", async () => {
   const r = await salvarTaxas(); ok(r, "salvar"); assert.equal(r.json.versao, 1); assert.equal(r.json.origem, "banco"); assert.equal(r.json.atualizadoPor, "adm1");
   const doc = await get("configuracoes", "taxas"); assert.equal(doc.diariaCentavos, 25000); assert.equal(doc.versao, 1); assert.equal(doc.atualizadoPor, "adm1");
-  const pub = await chamar("GET", "/config/taxas"); ok(pub); assert.deepEqual(pub.json, { ...NOVAS, versao: 1 });
+  const pub = await chamar("GET", "/config/taxas"); ok(pub); assert.deepEqual(pub.json, { ...NOVAS, versao: 1, ofertaMinCentavos: 25000, ofertaMaxCentavos: 125000, ofertaPassoCentavos: 100 });
   assert.ok(!("atualizadoPor" in pub.json), "a rota pública não expõe quem alterou");
   const aud = (await ctx.db.collection("auditoria").get()).docs.map((d) => d.data()).find((a) => a.acao === "admin.taxas.salvar");
   assert.ok(aud); assert.equal(aud.detalhes.antes.diariaCentavos, 20000); assert.equal(aud.detalhes.depois.diariaCentavos, 25000);

@@ -64,6 +64,11 @@ if (C.PRODUCAO) {
   if (faltam.length) { console.error(`🛑 Variáveis obrigatórias ausentes em produção: ${faltam.join(", ")}`); process.exit(1); }
 }
 
+const MP_PUBLIC_KEY = (process.env.MP_PUBLIC_KEY || "").trim();                 // chave PÚBLICA (Credenciais → Public Key): servida em GET /config/pagamentos, uma só fonte para o navegador
+const modoMp = (k) => (/^TEST-/.test(k) ? "teste" : /^APP_USR-/.test(k) ? "producao" : "desconhecido");
+if (MP_PUBLIC_KEY && MP_ACCESS_TOKEN && modoMp(MP_PUBLIC_KEY) !== modoMp(MP_ACCESS_TOKEN) && modoMp(MP_PUBLIC_KEY) !== "desconhecido" && modoMp(MP_ACCESS_TOKEN) !== "desconhecido")
+  console.error("⚠️  MP_PUBLIC_KEY e MP_ACCESS_TOKEN são de modos diferentes (teste × produção): o cadastro de cartão VAI falhar. Use o par da MESMA aplicação e do MESMO modo.");
+
 // ---------- Firebase Admin ----------
 function credencialFirebase() {
   let bruto = process.env.FIREBASE_SERVICE_ACCOUNT;
@@ -87,6 +92,7 @@ const { FieldValue, Timestamp } = admin.firestore;
 // ---------- Utilidades compartilhadas ----------
 const MP_API = "https://api.mercadopago.com";
 const getBaseUrl = (req) => {
+  if (APP_URL && /^https:\/\//.test(APP_URL)) return APP_URL;                // APP_URL manda: o cabeçalho Host é controlado por quem chama e não pode definir a notification_url
   if (process.env.RENDER_EXTERNAL_URL) return process.env.RENDER_EXTERNAL_URL.replace(/\/$/, "");
   return `${req.get("x-forwarded-proto") === "https" ? "https" : req.protocol}://${req.get("host")}`;
 };
@@ -99,7 +105,8 @@ async function mp(caminho, init = {}, token = MP_ACCESS_TOKEN) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     console.error("MP erro", caminho, r.status, JSON.stringify(j).slice(0, 500));
-    throw new Falha(502, r.status === 401 || r.status === 403 ? "O Mercado Pago não aceitou a credencial da plataforma." : r.status === 404 ? "O Mercado Pago não encontrou o recurso pedido." : "Mercado Pago recusou a operação.", "mp", { status: r.status });
+    const causas = (Array.isArray(j.cause) ? j.cause : []).map((c) => String(c?.code ?? c?.description ?? "")).filter(Boolean).slice(0, 5);   // só códigos (nunca o corpo inteiro): ajudam o TI a diagnosticar
+    throw new Falha(502, r.status === 401 || r.status === 403 ? "O Mercado Pago não aceitou a credencial da plataforma." : r.status === 404 ? "O Mercado Pago não encontrou o recurso pedido." : "Mercado Pago recusou a operação.", "mp", { status: r.status, causas });
   }
   return j;
 }
@@ -123,7 +130,7 @@ const armazenamento = criarArmazenamento({ admin, nomeBucket: process.env.FIREBA
 const vagas = criarVagas({ db, FieldValue, Timestamp, V, C, Cripto, Falha, armazenamento: () => ctx.armazenamento });   // Mural de Vagas (getter: os testes trocam o armazenamento)
 const ctx = {
   db, admin, express, FieldValue, Timestamp, S, C, V, G, Cripto, Falha, auth, perfisDasClaims: Seg.perfisDasClaims, PERFIS: Seg.PERFIS, limitar, carteira, treinamento, categorias, habilitacao, taxas, operacao, mapa, root, suporte, tickets, mp, ti, despacho, reputacao, armazenamento, vagas,
-  envelope: Seg.envelope, MODO_TESTE, MP_ACCESS_TOKEN, MP_WEBHOOK_SECRET, CRON_SECRET, APP_URL, getBaseUrl, urlPublicaHttps,
+  envelope: Seg.envelope, MODO_TESTE, MP_PUBLIC_KEY, MP_ACCESS_TOKEN, MP_WEBHOOK_SECRET, CRON_SECRET, APP_URL, getBaseUrl, urlPublicaHttps,
   __reset: () => { limitador._baldes.clear(); ti.limparCaches(); mapa.limparCache(); },   // uso exclusivo dos testes
   hojeSP: V.hojeSP, reais: (c) => Number((c / 100).toFixed(2)),
   visaoLoja: (sp) => ({ valor: sp.valor, taxaFixa: sp.taxaFixa, total: sp.total, ...(sp.bonus ? { bonus: sp.bonus } : {}) })
@@ -141,7 +148,7 @@ const jsonPadrao = express.json({ limit: C.BODY_LIMITE });
 app.use((req, res, next) => (req.path === "/checkout" || /^\/cs\/lojas\/[\w-]+\/fotos$/.test(req.path) || (req.path === "/perfil/curriculo" && req.method === "PUT") ? next() : jsonPadrao(req, res, next)));   // /checkout e PUT /perfil/curriculo têm parser próprio (foto da gôndola; currículo em PDF)
 app.use(Seg.protecaoCsrf(permitidas, { isentas: ["/webhookMP"] }));
 app.use(limitar({ janelaMs: 60_000, max: 240, nome: "global" }));
-app.use(/^\/(saude|cadastro|perfil|habilitacao|habilitacoes|sessao|treinamento|criar|aceitar|cancelar|desistir|avaliar|cartao|confirmar|webhook|carteira|loja|admin|interno|aviso|teste|suporte|push|config\/taxas|config\/operacao|root\/|ti\/|vagas|chamados|presenca|nota\/|turnos|checkin|checkout|reportar|auditar|execucao|reputacao|promotor\/|marcas|b2b|cs\/)/, Seg.semCache);
+app.use(/^\/(saude|cadastro|perfil|habilitacao|habilitacoes|sessao|treinamento|criar|aceitar|cancelar|desistir|avaliar|cartao|confirmar|webhook|carteira|loja|admin|interno|aviso|teste|suporte|push|config\/taxas|config\/operacao|config\/pagamentos|root\/|ti\/|vagas|chamados|presenca|nota\/|turnos|checkin|checkout|reportar|auditar|execucao|reputacao|promotor\/|marcas|b2b|cs\/)/, Seg.semCache);
 
 app.get("/saude", (req, res) => res.json({ ok: true }));
 
@@ -151,7 +158,7 @@ ctx.cs = require("./lib/cs/rotas")(app, { ...ctx, Img: require("./lib/imagem") }
 
 // ---------- Site estático (somente extensões permitidas; nada de código do servidor, regras ou segredos) ----------
 const RAIZ = path.join(__dirname, "..");
-const BLOQUEADOS = /^\/(server|functions|test|scripts|node_modules|docs|cs)(\/|$)|(^|\/)\./i;
+const { caminhoPublico } = require("./lib/estatico");
 // Rotas limpas dos painéis: a URL pública é /painel-loja e /painel-promotor (as páginas continuam sendo index.html e promotor.html).
 // Sem barra final (/painel-loja/ redireciona): os scripts e estilos usam caminhos relativos e quebrariam dentro de uma "pasta".
 // "/entrar" (e o alias "/login") é a tela de login da loja; a raiz "/" é a landing page (ver mais abaixo, antes do express.static).
@@ -165,9 +172,8 @@ app.get(/^\/(painel-loja|entrar|login|painel-promotor|painel-admin|painel-ti|pai
 // Raiz do site = landing page (antes ela caía direto no login da loja, que era o index.html servido pelo express.static).
 app.get("/", (req, res) => { res.setHeader("Cache-Control", "no-cache"); res.sendFile(path.join(RAIZ, "landing.html")); });
 app.use((req, res, next) => {
-  const p = decodeURIComponent(req.path);
-  if (BLOQUEADOS.test(p) || !/^\/([\w.-]+\/)*[\w.-]*$/.test(p)) return res.status(404).send("Not Found");
-  if (p !== "/" && !/\.(html|css|js|png|svg|ico|webp|woff2)$/i.test(p) && p !== "/manifest.json") return res.status(404).send("Not Found");
+  let p; try { p = decodeURIComponent(req.path); } catch (e) { return res.status(404).send("Not Found"); }   // %-escape malformado (ex.: /%E0%A4%A) não derruba a requisição
+  if (!caminhoPublico(p)) return res.status(404).send("Not Found");   // lista de permissão (server/lib/estatico.js): raiz + assets/ icons/ cs-app/
   next();
 });
 app.use(express.static(RAIZ, { dotfiles: "ignore", index: ["index.html"], maxAge: 0, setHeaders: (res, f) => { if (f.endsWith("sw.js")) res.setHeader("Cache-Control", "no-cache"); else if (/\.(png|webp|svg|ico|woff2)$/i.test(f)) res.setHeader("Cache-Control", "public, max-age=604800"); } }));   // imagens/ícones/fontes: 7 dias em cache (menos dados e menos requisições em rede móvel); JS/CSS/HTML seguem revalidando

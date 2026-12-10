@@ -1,20 +1,25 @@
 // Funções puras (sem DOM, sem Firebase): dinheiro, validação, formatação.
 // Testadas em node: `node test/split.test.js`
-import { NIVEIS, GEO_RAIO_METROS, CANCELAMENTO_TARDIO_HORAS, MULTAS_CENTAVOS, LIBERACAO_DIAS, MP_OAUTH_VALIDADE_MESES, TURNOS_SEM_TAXA, MP_TAXAS_BPS, CNPJ_EMPRESA, REGIAO_ATENDIMENTO, TREINAMENTO_TEMPO_MEDIO, EMAIL_PRIVACIDADE, WHATSAPP_SUPORTE, VALOR_DIARIA_CENTAVOS, COMISSAO_PLATAFORMA_CENTAVOS, REPASSE_PROFISSIONAL_CENTAVOS, TAXA_FIXA_CENTAVOS, HORAS_MIN_TURNO, HORAS_MAX_TURNO, MAX_VEZES_SEMANA_LOJA, IDADE_MINIMA, IDADE_MAIORIDADE } from "./config.js";
+import { NIVEIS, GEO_RAIO_METROS, CANCELAMENTO_TARDIO_HORAS, MULTAS_CENTAVOS, LIBERACAO_DIAS, MP_OAUTH_VALIDADE_MESES, TURNOS_SEM_TAXA, MP_TAXAS_BPS, CNPJ_EMPRESA, REGIAO_ATENDIMENTO, TREINAMENTO_TEMPO_MEDIO, EMAIL_PRIVACIDADE, WHATSAPP_SUPORTE, VALOR_DIARIA_CENTAVOS, OFERTA_TETO_MULTIPLO, OFERTA_PASSO_CENTAVOS, DIARIA_MAX_CENTAVOS, COMISSAO_PLATAFORMA_CENTAVOS, REPASSE_PROFISSIONAL_CENTAVOS, TAXA_FIXA_CENTAVOS, HORAS_MIN_TURNO, HORAS_MAX_TURNO, MAX_VEZES_SEMANA_LOJA, IDADE_MINIMA, IDADE_MAIORIDADE } from "./config.js";
 
 // ---------- Taxas vigentes (DINÂMICAS) ----------
 // Começam no padrão de config.js (o app abre mesmo offline) e são substituídas pelo que o servidor devolve em
 // GET /config/taxas (ver taxas.js). Objeto único e mutável: todo módulo que importa TAXAS enxerga a mudança.
 export const TAXAS = {
     diariaCentavos: VALOR_DIARIA_CENTAVOS, comissaoCentavos: COMISSAO_PLATAFORMA_CENTAVOS, repasseCentavos: REPASSE_PROFISSIONAL_CENTAVOS,
-    taxaFixaCentavos: TAXA_FIXA_CENTAVOS, horasMin: HORAS_MIN_TURNO, horasMax: HORAS_MAX_TURNO, maxSemana: MAX_VEZES_SEMANA_LOJA, versao: 0
+    taxaFixaCentavos: TAXA_FIXA_CENTAVOS, horasMin: HORAS_MIN_TURNO, horasMax: HORAS_MAX_TURNO, maxSemana: MAX_VEZES_SEMANA_LOJA, versao: 0,
+    ofertaMinCentavos: VALOR_DIARIA_CENTAVOS, ofertaMaxCentavos: Math.min(DIARIA_MAX_CENTAVOS, VALOR_DIARIA_CENTAVOS * OFERTA_TETO_MULTIPLO), ofertaPassoCentavos: OFERTA_PASSO_CENTAVOS
 };
 /** Aplica taxas vindas do servidor. Ignora (e devolve false) qualquer coisa incoerente — melhor manter o valor anterior do que exibir lixo. */
 export function aplicarTaxas(t) {
     const k = ["diariaCentavos", "comissaoCentavos", "repasseCentavos", "taxaFixaCentavos", "horasMin", "horasMax", "maxSemana"];
     if (!t || !k.every((x) => Number.isFinite(t[x]) && t[x] >= 0)) return false;
     if (t.comissaoCentavos + t.repasseCentavos !== t.diariaCentavos || t.horasMin > t.horasMax) return false;
-    Object.assign(TAXAS, Object.fromEntries(k.map((x) => [x, t[x]])), { versao: Number(t.versao) || 0 });
+    // faixa da oferta: usa a do servidor se vier coerente; senão deriva do padrão (nunca deixa a loja sem piso/teto)
+    const passo = Number.isInteger(t.ofertaPassoCentavos) && t.ofertaPassoCentavos > 0 ? t.ofertaPassoCentavos : OFERTA_PASSO_CENTAVOS;
+    const min = Number.isInteger(t.ofertaMinCentavos) && t.ofertaMinCentavos > 0 ? t.ofertaMinCentavos : t.diariaCentavos;
+    const max = Number.isInteger(t.ofertaMaxCentavos) && t.ofertaMaxCentavos >= min ? t.ofertaMaxCentavos : Math.min(DIARIA_MAX_CENTAVOS, t.diariaCentavos * OFERTA_TETO_MULTIPLO);
+    Object.assign(TAXAS, Object.fromEntries(k.map((x) => [x, t[x]])), { versao: Number(t.versao) || 0, ofertaMinCentavos: min, ofertaMaxCentavos: max, ofertaPassoCentavos: passo });
     return true;
 }
 
@@ -39,26 +44,44 @@ export const comissaoDoNivel = (id) => Math.round((TAXAS.comissaoCentavos * nive
 export const meioDePagamento = (m) => { const x = String(m || "").toLowerCase(); return x === "pix" || x === "bank_transfer" ? "pix" : x === "cartao" || x === "credit_card" ? "cartao" : "indefinido"; };
 export const ROTULO_MEIO = { pix: "Pix", cartao: "Cartão de crédito à vista", indefinido: "Meio ainda não definido (estimativa conservadora)" };
 /** Comissão da plataforma em pontos-base (2500 = 25%) sobre o líquido do Mercado Pago. `semTaxa` = um dos 2 primeiros turnos (0%). */
-export const bpsComissao = (id, semTaxa = false) => semTaxa ? 0 : Math.round((TAXAS.comissaoCentavos * 10000 * nivelPorId(id).comissaoPct) / (TAXAS.diariaCentavos * NIVEIS[0].comissaoPct));
+export const bpsComissao = (id, semTaxa = false, cfg = TAXAS) => semTaxa ? 0 : Math.round((cfg.comissaoCentavos * 10000 * nivelPorId(id).comissaoPct) / (cfg.diariaCentavos * NIVEIS[0].comissaoPct));
+/** Faixa de valor que a loja pode oferecer: { min (= diária padrão), max, passo }. ESPELHO de limitesOferta() do servidor, que revalida. */
+export const limitesOferta = () => ({ min: TAXAS.ofertaMinCentavos, max: TAXAS.ofertaMaxCentavos, passo: TAXAS.ofertaPassoCentavos });
+/** "" se o valor (centavos inteiros) está dentro da faixa e no passo; senão a mensagem. Espelho de validarOferta() do servidor. */
+export function validarOferta(v) {
+    const { min, max, passo } = limitesOferta(), m = (c) => brl(c);
+    if (!Number.isSafeInteger(v)) return "Informe o valor da diária em reais.";
+    if (v < min) return `O valor mínimo da diária é ${m(min)}. Você pode oferecer esse valor ou mais.`;
+    if (v > max) return `O valor máximo por diária é ${m(max)}. Para valores maiores, fale com o suporte.`;
+    if (v % passo !== 0) return "Use valores em reais inteiros (ex.: R$ 250,00).";
+    return "";
+}
+/** Taxas com a diária trocada pelo valor oferecido; a comissão do Bronze escala proporcionalmente. ESPELHO de cfgComValor() do servidor. */
+function cfgComValor(valorCentavos) {
+    const cfg = { diariaCentavos: TAXAS.diariaCentavos, comissaoCentavos: TAXAS.comissaoCentavos, taxaFixaCentavos: TAXAS.taxaFixaCentavos, versao: TAXAS.versao };
+    if (!Number.isSafeInteger(valorCentavos) || valorCentavos <= 0 || valorCentavos === cfg.diariaCentavos) return cfg;
+    return { ...cfg, diariaCentavos: valorCentavos, comissaoCentavos: Math.round((cfg.comissaoCentavos * valorCentavos) / cfg.diariaCentavos) };
+}
 /**
  * Divisão da diária (modelo v2) — ESPELHO de server/split.js; o servidor repete este cálculo e o navegador só exibe.
  * Ordem: 1) taxa do Mercado Pago sobre o bruto → 2) comissão da plataforma sobre o que restou → 3) líquido do promotor (+ bônus de urgência, 100% dele).
  * opts: { meio: "pix" | "cartao" | "indefinido", semTaxa: boolean }.
  */
 export function calcularDiaria(nivel = "bronze", bonusCentavos = 0, opts = {}) {
-    const { diariaCentavos: valor, taxaFixaCentavos: taxaFixa, comissaoCentavos: comissaoBase } = TAXAS;
+    // opts.valorCentavos: valor OFERECIDO pela loja neste pedido (padrão = diária vigente). A comissão escala com ele (cfgComValor).
+    const cfg = cfgComValor(opts.valorCentavos), { diariaCentavos: valor, taxaFixaCentavos: taxaFixa, comissaoCentavos: comissaoBase } = cfg;
     const bonus = Number.isInteger(bonusCentavos) && bonusCentavos > 0 ? bonusCentavos : 0, n = nivelPorId(nivel);
     const meio = meioDePagamento(opts.meio), semTaxa = opts.semTaxa === true, mpBps = MP_TAXAS_BPS[meio];
-    const taxaMp = Math.round((valor * mpBps) / 10000), liquidoMp = valor - taxaMp, cBps = bpsComissao(n.id, semTaxa);
+    const taxaMp = Math.round((valor * mpBps) / 10000), liquidoMp = valor - taxaMp, cBps = bpsComissao(n.id, semTaxa, cfg);
     const liquidoPromotor = Math.floor((liquidoMp * (10000 - cBps) * 2 + 10000) / 20000), comissao = liquidoMp - liquidoPromotor;
     return { valor, promotor: liquidoPromotor + bonus, comissao, royalty: comissao, taxaFixa, taxaMp, taxaMpBps: mpBps, meio, app: comissao + taxaFixa, total: valor + taxaFixa + bonus,
         pct: cBps / 100, bonus, nivel: n.id, semTaxa, liquidoMp, comissaoBase, modelo: "diaria-v2", versaoTaxas: TAXAS.versao };
 }
 /** Compatível com o código antigo: o preço é a diária fixa, independente da duração. */
-export function calcularTurno(minutos) {
+export function calcularTurno(minutos, valorCentavos) {
     const m = Math.round(minutos);
     if (!Number.isInteger(m) || m <= 0) throw new Error("duração inválida");
-    const d = calcularDiaria();
+    const d = calcularDiaria("bronze", 0, { valorCentavos });
     return { ...d, minutos: m, horas: m / 60, liquidoPromotor: d.promotor };
 }
 /** Texto de percentual em pt-BR a partir de pontos-base: 99 → "0,99%", 500 → "5%". */
@@ -94,7 +117,7 @@ export const visaoLoja = (s) => ({ valor: s.valor, taxaFixa: s.taxaFixa, total: 
 export const visaoPromotor = (s) => ({ liquido: s.promotor });
 /** Líquido do promotor de um pedido (pedidos antigos, sem o campo novo, caem no cálculo). */
 export const valorPromotor = (p) => {
-    return Number.isInteger(p.valorPromotorCentavos) ? p.valorPromotorCentavos : calcularDiaria().promotor;
+    return Number.isInteger(p.valorPromotorCentavos) ? p.valorPromotorCentavos : calcularDiaria("bronze", 0, { valorCentavos: p.valorCentavos }).promotor;
 };
 
 // ---------- Idade (espelho do servidor; o servidor decide) ----------

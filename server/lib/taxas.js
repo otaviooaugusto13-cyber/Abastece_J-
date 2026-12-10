@@ -73,10 +73,14 @@ function criarTaxas({ db, FieldValue, S, ttlMs = TTL_MS }) {
   const doDocumentoSeguro = (d) => { try { return doDocumento(d); } catch { return null; } };
 
   /** Subconjunto público: exatamente o que o app precisa para exibir valores e validar turnos no navegador. */
-  const visaoPublica = (t) => ({
-    diariaCentavos: t.diariaCentavos, comissaoCentavos: t.comissaoCentavos, repasseCentavos: t.repasseCentavos, taxaFixaCentavos: t.taxaFixaCentavos,
-    horasMin: t.horasMin, horasMax: t.horasMax, maxSemana: t.maxSemana, versao: t.versao
-  });
+  const visaoPublica = (t) => {
+    const o = S.limitesOferta(t);   // faixa de valor que a loja pode oferecer (piso = diária padrão); o servidor revalida em /criarPedido
+    return {
+      diariaCentavos: t.diariaCentavos, comissaoCentavos: t.comissaoCentavos, repasseCentavos: t.repasseCentavos, taxaFixaCentavos: t.taxaFixaCentavos,
+      horasMin: t.horasMin, horasMax: t.horasMax, maxSemana: t.maxSemana, versao: t.versao,
+      ofertaMinCentavos: o.min, ofertaMaxCentavos: o.max, ofertaPassoCentavos: o.passo
+    };
+  };
 
   return { obter, iniciar, salvar, visaoPublica, invalidar: () => { cache = null; expira = 0; }, _parar: () => { parar?.(); parar = null; } };
 }

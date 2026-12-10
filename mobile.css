@@ -69,3 +69,17 @@ html .seg > button { min-height: 44px; }
 /* selo de ofertas no botão central do dock */
 .dock-fab .dot { position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px; background: var(--red, #ff6b6b); color: #fff; font-size: 11px; font-weight: 800; display: grid; place-items: center; border: 2px solid var(--bg, #0a0c12); }
 .dock-fab .dot[hidden] { display: none; }
+
+/* ---- Valor da diária (campo monetário da loja) ---- */
+.input-moeda { position: relative; display: block; }
+.input-moeda .moeda-pref { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); font-weight: 700; color: var(--muted, #6b7280); pointer-events: none; }
+.input-moeda input { padding-left: 46px; font-size: 18px; font-weight: 700; min-height: 52px; font-variant-numeric: tabular-nums; }
+.input-moeda input.invalido { border-color: var(--red, #dc2626); }
+.valor-atalhos { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px; }
+.valor-atalhos .chip { min-height: 44px; justify-content: center; }
+.valor-atalhos .chip[hidden] { display: none; }
+@media (min-width: 420px) { .valor-atalhos { grid-template-columns: repeat(4, 1fr); } }
+
+/* ---- Teclado virtual: o sheet ganha espaço de rolagem igual à altura do teclado (--kb, medido em ui.js) e o puxador fica fácil de tocar ---- */
+.sheet { padding-bottom: calc(24px + var(--safe-b, 0px) + var(--kb, 0px)); scroll-padding-bottom: calc(var(--kb, 0px) + 24px); }
+.sm-handle { min-height: 32px; touch-action: none; }

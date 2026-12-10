@@ -64,7 +64,7 @@ module.exports = (app, x) => {
     const sp = S.calcularDiaria(await taxas.obter(), "bronze", bonus), ref = db.collection("solicitacoes").doc();
     const alvos = await destinatarios({ lat: local.lat, lng: local.lng, setor: foco });
     const pedido = {
-      uid: u.uid, loja: lojaNome, data, entrada, saida, horario: `${entrada} – ${saida}`, minutos, foco, valorPromotorCentavos: sp.promotor, modelo: sp.modelo, status: "aberta", criadoEm: ts(),
+      uid: u.uid, loja: lojaNome, data, entrada, saida, horario: `${entrada} – ${saida}`, minutos, foco, valorCentavos: sp.valor, valorPromotorCentavos: sp.promotor, modelo: sp.modelo, status: "aberta", criadoEm: ts(),
       tipo: "ruptura", urgente: true, bonusCentavos: bonus, observacao: obs, expiraEm: Timestamp.fromMillis(agora + R.EXPIRA_MIN * 60_000), raioAlertaKm: R.RAIO_KM,
       exigeExecucao: true, local: { lat: local.lat, lng: local.lng }, regiao: { cidade: local.cidade, uf: local.uf }, raioM: C.GEO.RAIO_METROS, ...(marca || {}), alerta: { destinatarios: alvos.length }
     };

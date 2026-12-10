@@ -36,7 +36,7 @@ export function carregarGoogleMaps(chave, { doc = globalThis.document, janela = 
         const timer = setTimeout(() => falhar("tempo-esgotado"), TEMPO_MAX_MS);
         janela[CALLBACK] = () => { clearTimeout(timer); delete janela[CALLBACK]; janela.google?.maps?.Map ? res(janela.google) : falhar("indisponivel"); };
         const s = doc.createElement("script");
-        s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(chave)}&callback=${CALLBACK}&v=weekly&language=pt-BR&region=BR`;
+        s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(chave)}&callback=${CALLBACK}&loading=async&v=weekly&language=pt-BR&region=BR`;
         s.async = true; s.onerror = () => { clearTimeout(timer); falhar("bloqueado"); };
         doc.head.appendChild(s);
     });
@@ -55,25 +55,26 @@ export function iconeCarro(carroSvg, rumo = 0) {
  *   raio(km) · pins(lista) · invalidar() · destruir()
  * @param {HTMLElement} el  @param {{chave:string, centro:{lat:number,lng:number}, carroSvg:string, aoFalhar?:()=>void}} o
  */
-export async function criarMapaGoogle(el, { chave, centro, carroSvg, aoFalhar, doc, janela }) {
+export async function criarMapaGoogle(el, { chave, centro, carroSvg, aoFalhar, doc, janela, semLoja = false }) {
     const google = await carregarGoogleMaps(chave, { doc, janela }), gm = google.maps;
     const pos = { lat: centro.lat, lng: centro.lng }, pins = new Map(); let kmAtual = null, morto = false;
     const mapa = new gm.Map(el, {
         center: pos, zoom: 12, styles: ESTILO_ESCURO, backgroundColor: "#121212", disableDefaultUI: true,
         zoomControl: true, zoomControlOptions: { position: gm.ControlPosition.RIGHT_CENTER }, gestureHandling: "greedy", clickableIcons: false, keyboardShortcuts: false
     });
-    const lojaMarker = new gm.Marker({
+    // semLoja: a loja ainda não definiu a localização → mapa só para navegar (sem pin da loja nem círculo de raio no centro "chutado")
+    const lojaMarker = semLoja ? null : new gm.Marker({
         map: mapa, position: pos, clickable: false, zIndex: 500, label: { text: "🏪", fontSize: "17px" },
         icon: { path: gm.SymbolPath.CIRCLE, scale: 16, fillColor: "#1A1A1A", fillOpacity: 1, strokeColor: DOURADO, strokeWeight: 2 }
     });
-    const circulo = new gm.Circle({ map: mapa, center: pos, radius: 1000, strokeColor: DOURADO, strokeWeight: 2, strokeOpacity: 1, fillColor: DOURADO, fillOpacity: 0.08, clickable: false });
+    const circulo = semLoja ? null : new gm.Circle({ map: mapa, center: pos, radius: 1000, strokeColor: DOURADO, strokeWeight: 2, strokeOpacity: 1, fillColor: DOURADO, fillOpacity: 0.08, clickable: false });
     const falhou = () => { if (!morto) { morto = true; aoFalhar?.(); } };
     ouvintesAuth.add(falhou);
     const icone = (rumo) => ({ url: iconeCarro(carroSvg, rumo), scaledSize: new gm.Size(30, 30), anchor: new gm.Point(15, 15) });
 
     return {
         raio(km) {
-            if (kmAtual === km) return; kmAtual = km; circulo.setRadius(km * 1000);
+            if (!circulo || kmAtual === km) return; kmAtual = km; circulo.setRadius(km * 1000);
             const b = circulo.getBounds?.(); if (b) mapa.fitBounds(b, { top: 120, right: 24, bottom: 140, left: 24 });
         },
         pins(lista) {
@@ -86,6 +87,6 @@ export async function criarMapaGoogle(el, { chave, centro, carroSvg, aoFalhar, d
             for (const [id, m] of pins) if (!vivos.has(id)) { m.marcador.setMap(null); pins.delete(id); }
         },
         invalidar() { gm.event?.trigger?.(mapa, "resize"); },
-        destruir() { morto = true; ouvintesAuth.delete(falhou); for (const m of pins.values()) m.marcador.setMap(null); pins.clear(); circulo.setMap(null); lojaMarker.setMap(null); el.textContent = ""; }
+        destruir() { morto = true; ouvintesAuth.delete(falhou); for (const m of pins.values()) m.marcador.setMap(null); pins.clear(); circulo?.setMap(null); lojaMarker?.setMap(null); el.textContent = ""; }
     };
 }

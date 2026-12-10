@@ -18,6 +18,11 @@ export const TAXA_FIXA_CENTAVOS = 0;                 // sem taxa extra para a lo
 export const HORAS_MIN_TURNO = 4;                    // suposição de negócio: ajuste aqui e em server/split.js
 export const HORAS_MAX_TURNO = 7;                    // limite estrito por turno (turnos de 4 a 7 horas)
 export const MAX_VEZES_SEMANA_LOJA = 3;              // máx. de turnos do mesmo promotor na mesma loja por semana
+// Oferta da loja: a diária padrão acima é o PISO; a loja pode oferecer mais (teto = múltiplo do padrão, passo de R$ 1,00). Espelho de OFERTA em server/split.js;
+// o servidor devolve a faixa exata em GET /config/taxas e revalida tudo em POST /criarPedido (`npm test` confere o espelho).
+export const OFERTA_TETO_MULTIPLO = 5;
+export const OFERTA_PASSO_CENTAVOS = 100;
+export const DIARIA_MAX_CENTAVOS = 500000;           // maior diária que o admin pode configurar (espelho de LIMITES.diariaCentavos[1])
 
 // ---- Taxas do Mercado Pago e turnos promocionais (espelho de server/split.js; `npm test` falha se divergirem) ----
 // Em pontos-base (1 = 0,01%): Pix 0,99% · cartão de crédito à vista 4,98% · fallback conservador de 5% quando o meio ainda não está definido.
@@ -132,9 +137,9 @@ if (typeof window !== 'undefined') {
 // Vazia ("") = continua o mapa OpenStreetMap. Se o Google recusar a chave ou falhar, o app volta sozinho para o OpenStreetMap.
 export const GOOGLE_MAPS_KEY = "AIzaSyDG2aReivoDbcLokpzeeopNxZJo_XQf4w8";
 
-// Qual mapa usar: "osm" (padrão: Leaflet + CARTO escuro, sem chave e sem cobrança) ou "google" (exige GOOGLE_MAPS_KEY com faturamento ativo).
-// Com "osm" a chave acima fica guardada, mas NÃO é usada. Para voltar ao Google, troque para "google".
-export const MAPA_PROVEDOR = "osm";
+// Qual mapa usar: "google" (Maps JavaScript API; exige GOOGLE_MAPS_KEY com faturamento ativo e a chave liberada para o domínio do app) ou "osm" (Leaflet + CARTO escuro, sem chave e sem cobrança).
+// Com "google", se o Google falhar ou recusar a chave o app volta SOZINHO para o OpenStreetMap e mostra o motivo na tela. Para testar sem editar código: ?mapa=osm ou ?mapa=google na URL.
+export const MAPA_PROVEDOR = "google";
 
 // ---- Emuladores locais do Firebase (só para testes; ver DEPLOY-RENDER.md) ----
 // Abra o app com ?emulador=1 em localhost para usar Auth/Firestore locais.

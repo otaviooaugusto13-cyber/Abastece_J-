@@ -27,8 +27,12 @@ services:
         sync: false
       - key: MP_ACCESS_TOKEN         # conta Mercado Pago da PLATAFORMA (todo pagamento entra aqui)
         sync: false
+      - key: MP_PUBLIC_KEY           # Public Key da MESMA aplicação/modo do MP_ACCESS_TOKEN (Credenciais → Public Key). Servida em GET /config/pagamentos
+        sync: false
       - key: MP_WEBHOOK_SECRET
         sync: false
+      - key: EXIGE_CARTAO_CADASTRADO # 1 (padrão) = loja precisa cadastrar cartão antes de pedir/pagar; 0 = desliga a trava (o cartão/Pix é digitado no Checkout Pro)
+        value: "1"
       - key: DATA_ENCRYPTION_KEYS    # npm run gerar-chaves
         sync: false
       - key: DATA_ENCRYPTION_KEY_ID

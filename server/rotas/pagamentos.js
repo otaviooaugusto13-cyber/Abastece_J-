@@ -96,7 +96,19 @@ module.exports = (app, x) => {
   async function processarPagamento(sid, paymentId) {
     const s = (await db.collection("solicitacoes").doc(sid).get()).data();
     if (!s) throw new Falha(404, "pedido não encontrado", "nao-encontrado");
-    if (s.status === "paga" || s.status === "concluida") return { jaPago: true, notaId: s.notaId || null };
+    if (s.status === "paga" || s.status === "concluida") {
+      // Pedido já quitado e chega OUTRO pagamento aprovado (ex.: a loja abriu o checkout duas vezes e pagou nas duas): não credita de novo,
+      // mas registra para revisão humana (estorno do excedente). Antes isso passava em silêncio e o dinheiro ficava retido sem aviso.
+      const quitado = (await db.collection("pagamentos_internos").doc(sid).get()).data()?.mpPaymentId;
+      if (quitado && String(quitado) !== String(paymentId)) {
+        const outro = await mp(`/v1/payments/${encodeURIComponent(paymentId)}`);
+        if (outro.external_reference === sid && outro.status === "approved") {
+          console.error("🛑 pagamento duplicado para pedido já quitado:", paymentId);
+          await db.collection("pagamentos_revisao").doc(String(paymentId)).set({ paymentId: String(paymentId), pedidoId: sid, codigo: "pagamento-duplicado", mensagem: "Segundo pagamento aprovado para um pedido já pago: estornar o excedente.", valorCentavos: Math.round(Number(outro.transaction_amount) * 100) || 0, status: "pendente", ultimaVezEm: FieldValue.serverTimestamp() }, { merge: true });
+        }
+      }
+      return { jaPago: true, notaId: s.notaId || null };
+    }
     const sp = await splitDoPedido(sid, s);
     const pg = await mp(`/v1/payments/${encodeURIComponent(paymentId)}`);
     if (pg.external_reference !== sid) throw new Falha(400, "pagamento não pertence a este pedido", "pagamento-invalido");

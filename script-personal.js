@@ -313,7 +313,7 @@ const valorFiltro = (x) => valorOferta(x) >= (pub.valorMin || 0);
 /** Menores de 18: esconde o que o servidor recusaria (turno noturno e setores vedados). */
 const podeVer = (x) => !priv.menor || (x.entrada >= MENOR_JANELA_INICIO && x.saida <= MENOR_JANELA_FIM && !MENOR_SETORES_VEDADOS.includes(x.foco));
 const semTaxaAgora = () => (rep?.turnosSemTaxa?.restantes || 0) > 0;   // ainda tem turno promocional (comissão 0%)
-const valorOferta = (x) => rep?.nivel ? calcularDiaria(rep.nivel.id, x.bonusCentavos || 0, { semTaxa: semTaxaAgora() }).promotor : valorPromotor(x);   // piso: taxa MP estimada em 5% (a loja escolhe Pix/cartão só no pagamento)   // oferta aberta: pelo nível de quem vai aceitar
+const valorOferta = (x) => rep?.nivel ? calcularDiaria(rep.nivel.id, x.bonusCentavos || 0, { semTaxa: semTaxaAgora(), valorCentavos: x.valorCentavos }).promotor : valorPromotor(x);   // piso: taxa MP estimada em 5% (a loja escolhe Pix/cartão só no pagamento)   // oferta aberta: pelo nível de quem vai aceitar
 const meu = (t) => valorPromotor(t);   // líquido do promotor: único valor exibido neste portal
 /** Cada seção se desenha sozinha: se uma falhar (ex.: dado ausente), as outras continuam (antes o calendário e "Próximos turnos" ficavam em branco/carregando). */
 function renderTudo() {
@@ -459,7 +459,7 @@ function abrirDetalhe(id) {
         <div class="card flat mb"><h4 class="highlight mb">Por que combina com você</h4>${barra("Proximidade", m.partes.dist)}${barra("Experiência", m.partes.exp)}${barra("Perfil (Eneagrama)", m.partes.enea)}
         ${m.razoes.length ? `<div class="razoes">${m.razoes.map((r) => `<span>${esc(r)}</span>`).join("")}</div>` : '<p class="muted small">Complete sua experiência e seu perfil para ver os motivos.</p>'}
         ${m.conhecidos < 3 ? '<button class="btn btn-ghost btn-sm mt" data-fechar="sheet-oferta" data-abrir="sheet-perfil">Completar perfil</button>' : ""}</div>
-        ${detalheFinanceiro({ nivelId: rep?.nivel?.id || "bronze", semTaxa: semTaxaAgora(), bonusCentavos: x.bonusCentavos || 0, liberacaoDias: carteiraDados?.liberacaoDias, restantesSemTaxa: rep?.turnosSemTaxa?.restantes || 0 })}
+        ${detalheFinanceiro({ nivelId: rep?.nivel?.id || "bronze", semTaxa: semTaxaAgora(), bonusCentavos: x.bonusCentavos || 0, valorCentavos: x.valorCentavos, liberacaoDias: carteiraDados?.liberacaoDias, restantesSemTaxa: rep?.turnosSemTaxa?.restantes || 0 })}
         ${avisoMercadoPago(pub.mpVinculo).html}
         ${(() => { const cat = categoriaDoSetor(x.foco); return catsOk().has(cat) ? `<button class="btn btn-primary" data-aceitar="${esc(x.id)}">Aceitar turno</button>` : `<div class="trava"><span aria-hidden="true">🔒</span><span>Exige habilitação em ${esc(CATEGORIAS[cat]?.titulo || x.foco)}</span></div><button class="btn btn-primary mt" data-fechar="sheet-oferta" data-hab-iniciar="${esc(cat || "")}">Habilitar-me agora</button>`; })()}`;
     abrir("sheet-oferta");

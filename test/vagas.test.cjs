@@ -245,7 +245,7 @@ t("admin: cadastra a rede parceira e publica a vaga em nome dela — aprovada, g
   const emp = await rede("Rede São Vicente"); const r = await api("POST", "/admin/vagas", "adm1", { empresaId: emp, ...VAGA, publicar: true, expiraEm: dia(15) }); ok(r);
   assert.equal(r.json.status, "ativa"); assert.equal(r.json.moderacao, "aprovada"); assert.equal(r.json.gratuita, true); assert.equal(r.json.empresa.nome, "Rede São Vicente"); assert.equal(r.json.apenasMaiores, true);
   const d = await get("vagas", r.json.id); assert.equal(d.origem, "admin"); assert.equal(d.criadoPor, "adm1"); assert.equal(d.cidadeChave, "itapira-sp"); assert.equal(d.cobranca.modelo, "gratuito");
-  assert.equal(Math.round((d.expiraEm.toMillis() - Date.now()) / DIA), 16, "validade = fim do dia escolhido");
+  assert.equal(d.expiraEm.toMillis(), Date.parse(`${dia(15)}T23:59:59-03:00`), "validade = fim do dia escolhido (23:59:59 de Brasília; independe da hora em que o teste roda)");
   const rascunho = await api("POST", "/admin/vagas", "adm1", { empresaId: emp, ...VAGA }); assert.equal(rascunho.json.status, "rascunho");
   assert.equal((await api("GET", "/admin/vagas?status=ativa", "adm1")).json.length, 1); assert.equal((await api("GET", "/admin/vagas", "adm1")).json.length, 2);
 });

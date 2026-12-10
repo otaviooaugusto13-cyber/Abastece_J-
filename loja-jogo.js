@@ -1,6 +1,6 @@
 // Fluxos da loja ligados à camada de jogo: localização (GPS), marca, chamado relâmpago, auditoria da foto e reputação.
 import { chamarFuncao, consultar, baixarBlobProtegido } from "./firebase.js";
-import { esc, brl, SETORES } from "./core.js";
+import { esc, brl, SETORES, TAXAS } from "./core.js";
 import { BONUS_RUPTURA_CENTAVOS, GEO_RAIO_METROS } from "./config.js";
 import { $, ok, erro, abrir, fechar } from "./ui.js";
 import { lerGPS } from "./geo.js";
@@ -70,7 +70,7 @@ async function salvarLocal() {
 }
 
 // ---------- chamado relâmpago ----------
-function resumoRp() { const b = Number(document.querySelector('input[name="rp-b"]:checked')?.value || 0); $("rp-v").textContent = brl(20000); $("rp-b").textContent = "+ " + brl(b); $("rp-t").textContent = brl(20000 + b); }
+function resumoRp() { const b = Number(document.querySelector('input[name="rp-b"]:checked')?.value || 0); $("rp-v").textContent = brl(TAXAS.diariaCentavos); $("rp-b").textContent = "+ " + brl(b); $("rp-t").textContent = brl(TAXAS.diariaCentavos + b); }
 function montarSetoresRp() { $("rp-setor").innerHTML = SETORES.map((s) => `<button type="button" class="chip${s.v === setorRp ? " sel" : ""}" role="radio" aria-checked="${s.v === setorRp}" data-rsetor="${esc(s.v)}"><span class="ico">${s.ico}</span>${esc(s.label)}</button>`).join(""); }
 export function abrirRuptura() {
     if (!C.temCartao()) { abrir("sheet-cartao"); return erro("Cadastre um cartão para solicitar."); }

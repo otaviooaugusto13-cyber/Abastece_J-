@@ -51,6 +51,35 @@ const LIMITES = Object.freeze({
   maxSemana: [1, 7]
 });
 const brlTxt = (c) => `R$ ${(c / 100).toFixed(2).replace(".", ",")}`;
+
+// ---------- OFERTA DA LOJA (valor da diária acima do padrão) ----------
+// O padrão (cfg.diariaCentavos, editável pelo admin) é o PISO: a loja pode oferecer mais para atrair promotor, nunca menos.
+// Teto = TETO_MULTIPLO × padrão (limitado ao máximo que o admin pode configurar) e passo de R$ 1,00. Comissão, taxa do Mercado Pago e
+// repasse escalam proporcionalmente: o % de cada nível não muda, só a base. Espelhado em config.js (OFERTA_*); `npm test` confere.
+const OFERTA = Object.freeze({ tetoMultiplo: 5, passoCentavos: 100 });
+/** { min, max, passo } da oferta permitida para as taxas vigentes. */
+function limitesOferta(cfg = PADRAO) {
+  return { min: cfg.diariaCentavos, max: Math.min(LIMITES.diariaCentavos[1], cfg.diariaCentavos * OFERTA.tetoMultiplo), passo: OFERTA.passoCentavos };
+}
+/**
+ * Valida o valor oferecido pela loja. Aceita SÓ número inteiro de centavos (nada de string/NaN/Infinity/negativo/fração).
+ * `undefined`/`null` = a loja não mexeu: vale o padrão. Retorna { erro: "", valorCentavos } ou { erro: "mensagem" }.
+ */
+function validarOferta(v, cfg = PADRAO) {
+  const { min, max, passo } = limitesOferta(cfg);
+  if (v === undefined || v === null) return { erro: "", valorCentavos: min };
+  if (typeof v !== "number" || !Number.isSafeInteger(v)) return { erro: "Valor inválido: informe o valor da diária em reais.", valorCentavos: 0 };
+  if (v < min) return { erro: `O valor mínimo da diária é ${brlTxt(min)}. Você pode oferecer esse valor ou mais.`, valorCentavos: 0 };
+  if (v > max) return { erro: `O valor máximo por diária é ${brlTxt(max)}. Para valores maiores, fale com o suporte.`, valorCentavos: 0 };
+  if (v % passo !== 0) return { erro: "Use valores em reais inteiros (ex.: R$ 250,00).", valorCentavos: 0 };
+  return { erro: "", valorCentavos: v };
+}
+/** Taxas com a diária trocada pelo valor oferecido; a comissão do Bronze escala na mesma proporção (comissão + repasse continua = diária). */
+function cfgComValor(cfg, valorCentavos) {
+  if (!Number.isSafeInteger(valorCentavos) || valorCentavos <= 0 || valorCentavos === cfg.diariaCentavos) return cfg;
+  const comissaoCentavos = Math.round((cfg.comissaoCentavos * valorCentavos) / cfg.diariaCentavos);
+  return { ...cfg, diariaCentavos: valorCentavos, comissaoCentavos, repasseCentavos: valorCentavos - comissaoCentavos };
+}
 const inteiro = (v) => typeof v === "number" && Number.isSafeInteger(v);
 const meiaHora = (v) => typeof v === "number" && Number.isFinite(v) && Number.isInteger(v * 2);
 
@@ -206,7 +235,7 @@ function vezesNaSemana(historico, lojaUid, dataIso, ignorarId = "") {
 }
 
 module.exports = {
-  PADRAO, LIMITES, validarTaxas,
+  PADRAO, LIMITES, OFERTA, limitesOferta, validarOferta, cfgComValor, validarTaxas,
   CHAMADOS_PARA_SUBIR, NIVEIS, nivelPorId, indiceNivel, nivelPorConcluidos, comissaoDoNivel, bpsComissao, cfgDoSplit,
   TURNOS_SEM_TAXA, MP_TAXAS_BPS, MP_FALLBACK_BPS, meioDePagamento,
   VALOR_DIARIA_CENTAVOS, COMISSAO_PLATAFORMA_CENTAVOS, REPASSE_PROFISSIONAL_CENTAVOS, TAXA_FIXA_CENTAVOS,

@@ -17,14 +17,17 @@ function carregarLeaflet() {
     carregando = new Promise((res, rej) => {
         const falhar = (m) => { carregando = null; rej(new Error(m)); };
         const timer = setTimeout(() => falhar("tempo-esgotado"), TEMPO_MAX_MS);
-        if (!document.querySelector("link[data-leaflet]")) {
-            const css = document.createElement("link");
-            css.rel = "stylesheet"; css.href = BASE + "leaflet.min.css"; css.dataset.leaflet = "1";
-            document.head.appendChild(css);
-        }
+        // O CSS do Leaflet precisa estar PRONTO antes de criar o mapa (ele mede o contêiner e posiciona os painéis): antes o mapa nascia sem estilo e
+        // ficava cinza/desalinhado até alguém redimensionar a tela. Se o CSS falhar ou demorar, segue assim mesmo (o app não trava por causa dele).
+        const cssPronto = new Promise((ok) => {
+            let css = document.querySelector("link[data-leaflet]");
+            if (css?.sheet) return ok();
+            if (!css) { css = document.createElement("link"); css.rel = "stylesheet"; css.href = BASE + "leaflet.min.css"; css.dataset.leaflet = "1"; document.head.appendChild(css); }
+            css.addEventListener("load", ok, { once: true }); css.addEventListener("error", ok, { once: true }); setTimeout(ok, 4000);
+        });
         const s = document.createElement("script");
         s.src = BASE + "leaflet.min.js"; s.async = true;
-        s.onload = () => { clearTimeout(timer); window.L?.map ? res(window.L) : falhar("indisponivel"); };
+        s.onload = async () => { await cssPronto; clearTimeout(timer); window.L?.map ? res(window.L) : falhar("indisponivel"); };
         s.onerror = () => { clearTimeout(timer); falhar("bloqueado"); };
         document.head.appendChild(s);
     });
@@ -32,15 +35,19 @@ function carregarLeaflet() {
 }
 
 export const DarkMap = {
-    async create(el, { center = [-23.55, -46.63], zoom = 12, zoomControl = true, scrollWheelZoom = false, attributionPosition = "bottomright" } = {}) {
+    async create(el, { center = [-23.55, -46.63], zoom = 12, zoomControl = true, scrollWheelZoom = false, attributionPosition = "bottomright", aoFalharTiles } = {}) {
         const L = await carregarLeaflet();
         el.style.background = "#1e1e24";
         const map = L.map(el, { center, zoom, zoomControl, scrollWheelZoom, attributionControl: false });
         L.control.attribution({ position: attributionPosition, prefix: false }).addTo(map);
-        L.tileLayer(TILES, {
-            subdomains: "abcd", maxZoom: 19,
+        const tiles = L.tileLayer(TILES, {
+            subdomains: "abcd", maxZoom: 19, crossOrigin: false,
             attribution: "© OpenStreetMap © CARTO"
         }).addTo(map);
+        // Blocos que não chegam (rede móvel ruim, bloqueador de conteúdo, CSP): avisa a tela em vez de deixar um quadro cinza mudo.
+        let carregou = 0, erros = 0, avisou = false;
+        tiles.on("tileload", () => { carregou++; });
+        tiles.on("tileerror", () => { erros++; if (!avisou && !carregou && erros >= 4) { avisou = true; try { aoFalharTiles?.(); } catch (e) { /* aviso é opcional */ } } });
         return { L, map, destroy() { try { map.remove(); } catch (e) { /* já removido */ } } };
     }
 };

@@ -13,10 +13,10 @@ import { iniciarSuporte, pararSuporte, abrirSuporte, chatDisponivel } from "./su
 import { ligarBotaoSuporte } from "./suporte-canais.js";
 import "./presenca.js";                       // contador de usuários online (painel de TI)
 import { ativarPush, desativarPush } from "./push.js";
-import { MP_PUBLIC_KEY } from "./config.js";
-import { iniciarTaxas } from "./taxas.js";
+import { configPagamento, carregarConfigPagamento } from "./pagamento-config.js";
+import { iniciarTaxas, carregarTaxas } from "./taxas.js";
 import { ligarCamposLoja, exigirCamposLoja, pedirDadosLoja, dadosLojaSalvos, limparDadosLoja } from "./cadastro-loja.js";
-import { brl, calcularDiaria, calcularTurno, visaoLoja, validarTurno, minutosEntre, esc, TAXAS, fmtData, fmtDataHora, hojeLocal, mascaraDoc, mascaraTelefone, docValido, soDigitos, estaPago, valorCentavos, SETORES, textoTermos } from "./core.js";
+import { brl, calcularDiaria, calcularTurno, visaoLoja, validarTurno, validarOferta, limitesOferta, minutosEntre, esc, TAXAS, fmtData, fmtDataHora, hojeLocal, mascaraDoc, mascaraTelefone, docValido, soDigitos, estaPago, valorCentavos, SETORES, textoTermos } from "./core.js";
 import { iniciar as iniciarJogo, pintarReputacao, abrirLocal, abrirRuptura, abrirAuditoria, temLocal, carregarMarcas } from "./loja-jogo.js";
 import { telaBanido, esconderBanido, animarPerdaVida } from "./gamificacao-ui.js";
 import { $, dialogo, toast, ok, erro, iniciarTema, alternarTema, ligarMascaras, abrir, fechar, skeleton, vazio, registrarSW, instalarApp, pedirPermissaoNotificacao, notificar, baixarCSV } from "./ui.js";
@@ -37,11 +37,15 @@ const statusAnt = new Map();
 const baseSite = () => location.origin + location.pathname.replace(/[^/]*$/, "");
 
 iniciarTema(); registrarSW();
-iniciarJogo({ perfil: () => perfil, setLocal: (l) => { perfil.localizacao = l; pintarLocal(); }, temCartao: () => !!cartaoLoja, setor: () => setorSel, recarregar: () => carregarRep() });
+iniciarJogo({ perfil: () => perfil, setLocal: (l) => { perfil.localizacao = l; pintarLocal(); }, temCartao: () => !!cartaoLoja || !configPagamento.exigeCartao, setor: () => setorSel, recarregar: () => carregarRep() });
 ligarMascaras({ doc: mascaraDoc, tel: mascaraTelefone });
 
 // ---------- textos que dependem da regra de taxas (nunca desatualizam) ----------
 ligarBotaoSuporte({ contexto: "loja", abrirChat: abrirSuporte, chatDisponivel });   // botão central + "Falar com o suporte" da Ajuda: WhatsApp OU chat interno
+const EXIGE_CARTAO_NO_APP = () => configPagamento.exigeCartao;   // a trava real é do servidor (EXIGE_CARTAO_CADASTRADO); aqui só evita pedir cartão quando ele já desligou a regra
+let valorEditado = false;                                           // true depois que a loja mexe no campo: mudanças de taxa não sobrescrevem o que ela digitou
+let chaveEnvio = "";                                                // chave de idempotência do formulário atual (duplo clique/retry não duplicam o pedido)
+
 /** Redesenha tudo que depende das taxas. Roda ao abrir e sempre que o admin muda algo (taxas.js). */
 function textosTaxas() {
     $("ajuda-split").textContent = `Cada turno custa ${brl(TAXAS.diariaCentavos)} (diária padrão), pagos só depois do serviço, por Pix ou cartão. O turno tem de ${TAXAS.horasMin} a ${TAXAS.horasMax} horas. Os detalhes estão nos Termos de Uso.`;
@@ -49,6 +53,7 @@ function textosTaxas() {
     atualizarSplit();
 }
 iniciarTaxas(textosTaxas);
+carregarConfigPagamento().then(() => { try { renderCartao(); } catch (e) { /* tela ainda não montada */ } });
 
 // ============================================================
 // LOGIN / LOGOUT
@@ -212,7 +217,7 @@ function escutar() {
 // O que a LOJA enxerga de um pedido: valor do serviço + taxa fixa + total. Nunca repasse nem royalty.
 const sp = (p) => {
     const f = fin.get(p.id); if (f && Number.isInteger(f.total)) return visaoLoja(f);
-    return visaoLoja(calcularDiaria());
+    return visaoLoja(calcularDiaria("bronze", 0, { valorCentavos: p.valorCentavos }));
 };
 const ordemData = (a, b) => `${a.data}${a.entrada}`.localeCompare(`${b.data}${b.entrada}`);
 function renderTudo() { renderHome(); renderPedidos(); renderCalendario(); diaSel ? renderDia() : renderAgenda(); renderCarteira(); renderConversas(); }
@@ -229,25 +234,42 @@ function iniciarFormulario() {
     $("p-data").min = hojeLocal(); if (!$("p-data").value || $("p-data").value < hojeLocal()) $("p-data").value = hojeLocal();
     $("p-entrada").value = perfil.prefs?.entrada || "08:00"; $("p-saida").value = perfil.prefs?.saida || "12:00";
     if (perfil.prefs?.setor) setorSel = perfil.prefs.setor;
-    montarSetores(); atualizarSplit();
+    valorEditado = false; chaveEnvio = novaChave(); montarSetores(); atualizarSplit();
 }
 $("setor-grid").addEventListener("click", (e) => { const b = e.target.closest("[data-setor]"); if (b) { setorSel = b.dataset.setor; montarSetores(); } });
 
 const limparErros = () => document.querySelectorAll(".msg-erro").forEach((e) => (e.textContent = ""));
 // function (hoisted): atualizarSplit() pode rodar durante a carga do módulo (iniciarTaxas) e, como `const`, isto derrubava o script inteiro.
 function fmtHoras(m) { const h = Math.floor(m / 60), mm = m % 60; return mm ? `${h} h ${String(mm).padStart(2, "0")} min` : `${h} h`; }
-/** Resumo ao vivo: o valor sai do horário (nunca digitado). Mostra só valor do serviço + taxa fixa + total. */
+// ---- Valor da diária (a loja pode oferecer mais que o padrão; o servidor revalida piso, teto e passo) ----
+const novaChave = () => (globalThis.crypto?.randomUUID?.() || `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 8)}`).replace(/[^A-Za-z0-9_-]/g, "");
+/** Lê o campo em CENTAVOS (reais inteiros). Vazio/inválido → NaN (a validação mostra o erro; nada é enviado). */
+function lerValorCentavos() { const d = soDigitos($("p-valor").value); return d ? Number(d) * 100 : NaN; }
+function escreverValor(centavos) { $("p-valor").value = String(Math.round(centavos / 100)); }
+/** Resumo ao vivo: o valor é o que a loja oferece (padrão = diária vigente). Mostra só valor + taxa fixa + total; o servidor refaz a conta ao criar o pedido. */
 function atualizarSplit() {
+    const { min, max } = limitesOferta();
+    if (!valorEditado && document.activeElement !== $("p-valor")) escreverValor(min);                     // segue o padrão vigente enquanto a loja não editou
     const entrada = $("p-entrada").value, saida = $("p-saida").value, m = minutosEntre(entrada, saida), e = m ? validarTurno(entrada, saida) : "";
-    $("dica-valor").textContent = m ? `Turno de ${fmtHoras(m)} · diária de ${brl(TAXAS.diariaCentavos)}` : `Turnos de ${TAXAS.horasMin} a ${TAXAS.horasMax} horas`;
-    $("e-saida").textContent = m && e ? e : "";
-    const valido = m > 0 && !e;
+    const valor = lerValorCentavos(), eValor = $("p-valor").value === "" ? "Informe o valor da diária." : validarOferta(valor);
+    $("dica-valor").textContent = m ? `Turno de ${fmtHoras(m)} · mínimo ${brl(min)} · máximo ${brl(max)}` : `Turnos de ${TAXAS.horasMin} a ${TAXAS.horasMax} horas · valor de ${brl(min)} a ${brl(max)}`;
+    $("e-saida").textContent = m && e ? e : ""; $("e-valor").textContent = eValor; $("p-valor").classList.toggle("invalido", !!eValor); $("p-valor").setAttribute("aria-invalid", eValor ? "true" : "false");
+    $("valor-padrao").hidden = valor === min;
+    const valido = m > 0 && !e && !eValor;
     $("split-card").hidden = !valido;
     if (!valido) return;
-    const v = visaoLoja(calcularTurno(m));
+    const v = visaoLoja(calcularTurno(m, valor));
     $("sc-horas").textContent = fmtHoras(m); $("sc-valor").textContent = brl(v.valor); $("sc-total").textContent = brl(v.total);
 }
-["p-entrada", "p-saida"].forEach((id) => $(id).addEventListener("input", atualizarSplit));
+[["p-entrada", "input"], ["p-saida", "input"]].forEach(([id, ev]) => $(id).addEventListener(ev, atualizarSplit));
+$("p-valor").addEventListener("input", (ev) => { const d = soDigitos(ev.target.value).replace(/^0+(?=\d)/, "").slice(0, 6); if (ev.target.value !== d) ev.target.value = d; valorEditado = true; atualizarSplit(); });   // só dígitos: teclado numérico, colar "R$ 250,00" vira 25000 → bloqueado pela faixa
+$("p-valor").addEventListener("blur", () => { if ($("p-valor").value === "") { valorEditado = false; } atualizarSplit(); });
+document.querySelector(".valor-atalhos")?.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-valor-add]"); if (!b) return;
+    const { min, max } = limitesOferta(), add = Number(b.dataset.valorAdd), atual = Number.isFinite(lerValorCentavos()) ? lerValorCentavos() : min;
+    if (add === 0) { valorEditado = false; escreverValor(min); } else { valorEditado = true; escreverValor(Math.min(max, Math.max(min, atual) + add)); }
+    atualizarSplit();
+});
 
 function definirPreferido(id, nome) {
     preferido = id || ""; $("banner-preferido").hidden = !preferido; $("nome-preferido").textContent = nome || "";
@@ -255,22 +277,28 @@ function definirPreferido(id, nome) {
 }
 $("rm-preferido").addEventListener("click", () => definirPreferido(""));
 
+let btnEnviarOcupado = false;
 $("btn-enviar").addEventListener("click", async () => {
     limparErros();
     const loja = $("p-local").value.trim(), data = $("p-data").value, entrada = $("p-entrada").value, saida = $("p-saida").value;
     let falhou = false; const e = (id, m) => { $(id).textContent = m; falhou = true; };
-    if (!cartaoLoja) { abrir("sheet-cartao"); return toast("Cadastre um cartão de crédito para solicitar um promotor.", "erro"); }
+    if (btnEnviarOcupado) return;                                                  // duplo toque / Enter repetido: ignora enquanto o envio anterior não terminou
+    if (!cartaoLoja && EXIGE_CARTAO_NO_APP()) { abrir("sheet-cartao"); return toast("Cadastre um cartão de crédito para solicitar um promotor.", "erro"); }
     if (!temLocal(perfil)) { abrirLocal(); return toast("Defina a localização da loja primeiro.", "erro"); }
     if (loja.length < 3) e("e-local", "Informe o nome e o endereço da loja.");
     if (!data || data < hojeLocal()) e("e-data", "Escolha hoje ou uma data futura.");
     const et = validarTurno(entrada, saida); if (et) e("e-saida", et);        // trava de 6 h também no navegador
     else if (data === hojeLocal() && saida <= new Date().toTimeString().slice(0, 5)) e("e-saida", "Esse horário já passou hoje.");
+    const valorCentavos = lerValorCentavos(), ev = $("p-valor").value === "" ? "Informe o valor da diária." : validarOferta(valorCentavos);
+    if (ev) { e("e-valor", ev); $("p-valor").focus(); }
     if (falhou) return erro("Confira os campos destacados.");
 
-    const b = $("btn-enviar"), html = b.innerHTML; b.disabled = true; b.innerHTML = '<span class="spinner"></span> Enviando…';
+    const b = $("btn-enviar"), html = b.innerHTML; btnEnviarOcupado = true; b.disabled = true; b.innerHTML = '<span class="spinner"></span> Enviando…';
     try {
-        await chamarFuncao("criarPedido", { loja, data, entrada, saida, foco: setorSel, promotorPreferido: preferido || undefined, marcaId: $("p-marca").value || undefined });   // o servidor valida tudo de novo
+        // O servidor valida tudo de novo (piso/teto do valor, horário, data) e recalcula a divisão: aqui só vai o valor OFERECIDO, nunca total/comissão/repasse.
+        await chamarFuncao("criarPedido", { loja, data, entrada, saida, foco: setorSel, valorCentavos, chaveEnvio, promotorPreferido: preferido || undefined, marcaId: $("p-marca").value || undefined });
         ok("Pedido enviado! Avisamos quando um promotor aceitar.");
+        chaveEnvio = novaChave(); valorEditado = false;                               // próximo pedido = nova chave e volta ao valor padrão
         $("p-local").value = ""; definirPreferido(""); atualizarSplit();
         filtro = "ativos"; marcarFiltro(); irPara("tab-pedidos");
         if (!(perfil.razaoSocial && perfil.documento)) setTimeout(() => toast("Dica: complete os dados da empresa para a nota sair no seu nome."), 1800);
@@ -279,17 +307,18 @@ $("btn-enviar").addEventListener("click", async () => {
         if (err.code === "localizacao-obrigatoria") { abrirLocal(); erro(err.message); }
         else if (err.code === "cartao-obrigatorio") { abrir("sheet-cartao"); erro(err.message); }
         else if (err.code === "turno-invalido") { $("e-saida").textContent = err.message; erro(err.message); }
+        else if (err.code === "valor-invalido") { $("e-valor").textContent = err.message; carregarTaxas(); erro(err.message); }   // faixa mudou no servidor: recarrega as taxas
         else if (err.code === "backend-nao-configurado") erro("O servidor ainda não está configurado (FUNCTIONS_BASE em config.js).");
         else if (err.code === 404 || err.code === "rota-inexistente") erro("O servidor não respondeu (404). Confira o endereço do serviço no Render.");
         else erro(err.message && err.message !== "falha" ? err.message : "Não foi possível enviar o pedido. Tente de novo.");
     }
-    finally { b.disabled = false; b.innerHTML = html; }
+    finally { btnEnviarOcupado = false; b.disabled = false; b.innerHTML = html; }
 });
 
 function repetir(p) {
     setorSel = p.foco || setorSel; montarSetores();
     $("p-local").value = p.loja || ""; $("p-entrada").value = p.entrada || "08:00"; $("p-saida").value = p.saida || "12:00";
-    $("p-data").value = hojeLocal(); atualizarSplit();
+    $("p-data").value = hojeLocal(); const { min, max } = limitesOferta(); valorEditado = Number.isInteger(p.valorCentavos) && p.valorCentavos > min; escreverValor(Math.min(max, Math.max(min, Number.isInteger(p.valorCentavos) ? p.valorCentavos : min))); chaveEnvio = novaChave(); atualizarSplit();
     abrirNovoPedido(); $("form-pedido").scrollIntoView({ behavior: "smooth" }); toast("Dados copiados. Escolha o dia e envie.", "ok");
 }
 
@@ -459,9 +488,13 @@ $("btn-instalar").addEventListener("click", instalarApp);
 const luhn = (n) => { let soma = 0, alt = false; for (let i = n.length - 1; i >= 0; i--) { let d = +n[i]; if (alt) { d *= 2; if (d > 9) d -= 9; } soma += d; alt = !alt; } return n.length >= 13 && soma % 10 === 0; };
 const bandeira = (n) => /^4/.test(n) ? "Visa" : /^(5[1-5]|2[2-7])/.test(n) ? "Mastercard" : /^3[47]/.test(n) ? "Amex" : /^(636368|438935|504175|451416|636297|5067|4576|4011|506699)/.test(n) ? "Elo" : /^606282|^3841/.test(n) ? "Hipercard" : "Cartão";
 function renderCartao() {
+<<<<<<< HEAD
     const kdoc = $("k-doc");   // pré-preenche com o CPF do perfil (o usuário pode trocar se o cartão for de outra pessoa)
     if (kdoc && !kdoc.value) { const d = soDigitos(perfil.documento || ""); if (d.length === 11) { kdoc.value = d; kdoc.dispatchEvent(new Event("input")); } }
     $("aviso-cartao").hidden = !!cartaoLoja;
+=======
+    $("aviso-cartao").hidden = !!cartaoLoja || !configPagamento.exigeCartao;
+>>>>>>> 25a9e5c (AMBIENTE manda sobre NODE_ENV)
     $("menu-cartao").textContent = cartaoLoja ? `· ${cartaoLoja.bandeira} •••• ${cartaoLoja.ultimos4}` : "· não cadastrado";
     const box = $("cartao-atual"); box.hidden = !cartaoLoja; $("btn-remover-cartao").hidden = !cartaoLoja;
     if (cartaoLoja) box.innerHTML = `<div class="row"><div class="avatar" style="background:var(--green-soft);color:var(--green)">✓</div><div class="grow"><h4>${esc(cartaoLoja.bandeira)} •••• ${esc(cartaoLoja.ultimos4)}</h4><p class="muted small">Validade ${String(cartaoLoja.mes).padStart(2, "0")}/${String(cartaoLoja.ano).slice(-2)}${cartaoLoja.simulado ? " · cartão de teste" : ""}</p></div></div>`;
@@ -471,6 +504,7 @@ $("k-val").addEventListener("input", (e) => { const d = soDigitos(e.target.value
 $("k-doc").addEventListener("input", (e) => { const d = soDigitos(e.target.value).slice(0, 14); e.target.value = d.length <= 11 ? d.replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d{1,2})$/, "$1-$2") : d.replace(/(\d{2})(\d)/, "$1.$2").replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d)/, "$1/$2").replace(/(\d{4})(\d{1,2})$/, "$1-$2"); });
 const cpfValido = (c) => { if (c.length !== 11 || /^(\d)\1+$/.test(c)) return false; for (const t of [9, 10]) { let soma = 0; for (let i = 0; i < t; i++) soma += +c[i] * (t + 1 - i); if ((soma * 10) % 11 % 10 !== +c[t]) return false; } return true; };
 $("k-cvv").addEventListener("input", (e) => { e.target.value = soDigitos(e.target.value).slice(0, 4); });
+<<<<<<< HEAD
 const CARTOES_TESTE_MP = ["5031433215406351", "4235647728025682"];
 let mpSdk = null;
 async function tokenDoCartao(c) {
@@ -482,10 +516,53 @@ async function tokenDoCartao(c) {
     const doc = ehCartaoTesteMP ? "12345678909" : soDigitos(c.doc || "");
     const t = await mpSdk.createCardToken({ cardNumber: c.numero, cardholderName: c.nome, cardExpirationMonth: String(c.mes).padStart(2, "0"), cardExpirationYear: String(c.ano), securityCode: c.cvv, identificationType: doc.length === 14 ? "CNPJ" : "CPF", identificationNumber: doc || undefined });
     return t.id;
+=======
+let mpSdk = null, mpSdkChave = "";
+const MSG_TOKEN = {   // códigos de erro da tokenização do Mercado Pago → mensagem para a pessoa (o que ela pode corrigir)
+    "E301": "Número de cartão inválido. Confira os dígitos.", "205": "Informe o número do cartão.", "E302": "CVV inválido. Confira os 3 ou 4 dígitos.", "224": "Informe o CVV.",
+    "325": "Mês de validade inválido.", "326": "Ano de validade inválido.", "208": "Informe o mês de validade.", "209": "Informe o ano de validade.",
+    "316": "Nome impresso no cartão inválido. Use só letras.", "221": "Informe o nome impresso no cartão.", "324": "CPF/CNPJ do titular inválido. Corrija em Dados da empresa.", "212": "Informe o documento do titular.", "214": "Informe o documento do titular."
+};
+/** Carrega o SDK do Mercado Pago uma vez (com limite de tempo: antes, rede ruim deixava o botão "Validando…" para sempre). */
+function carregarSdkMp() {
+    if (window.MercadoPago) return Promise.resolve();
+    return new Promise((ok2, err2) => {
+        const sc = document.createElement("script"), t = setTimeout(() => { sc.remove(); err2(Object.assign(new Error("O Mercado Pago demorou para responder. Confira a internet e tente de novo."), { code: "sdk" })); }, 15000);
+        sc.src = "https://sdk.mercadopago.com/js/v2"; sc.async = true;
+        sc.onload = () => { clearTimeout(t); window.MercadoPago ? ok2() : err2(Object.assign(new Error("Não foi possível carregar o Mercado Pago."), { code: "sdk" })); };
+        sc.onerror = () => { clearTimeout(t); sc.remove(); err2(Object.assign(new Error("Não foi possível carregar o Mercado Pago. Desative bloqueadores de anúncio/conteúdo e tente de novo."), { code: "sdk" })); };
+        document.head.appendChild(sc);
+    });
+>>>>>>> 25a9e5c (AMBIENTE manda sobre NODE_ENV)
 }
+async function tokenDoCartao(c) {
+    await carregarConfigPagamento();                                                                // chave pública vinda do servidor (mesma conta da MP_ACCESS_TOKEN)
+    const chave = configPagamento.publicKey;
+    if (!chave) throw Object.assign(new Error("O cadastro de cartão ainda não foi habilitado (falta a chave pública do Mercado Pago)."), { code: "sem-public-key" });
+    await carregarSdkMp();
+    if (!mpSdk || mpSdkChave !== chave) { mpSdk = new window.MercadoPago(chave, { locale: "pt-BR" }); mpSdkChave = chave; }
+    const doc = soDigitos(perfil.documento || "");
+    try {
+        const t = await mpSdk.createCardToken({ cardNumber: c.numero, cardholderName: c.nome, cardExpirationMonth: String(c.mes).padStart(2, "0"), cardExpirationYear: String(c.ano), securityCode: c.cvv, identificationType: doc.length === 14 ? "CNPJ" : "CPF", identificationNumber: doc || undefined });
+        if (!t?.id) throw new Error("sem token");
+        return t.id;
+    } catch (e) {
+        // o SDK rejeita com uma LISTA de { code, message }; traduz o primeiro código conhecido
+        const lista = Array.isArray(e) ? e : Array.isArray(e?.cause) ? e.cause : [];
+        const conhecido = lista.map((x) => MSG_TOKEN[String(x?.code)]).find(Boolean);
+        throw Object.assign(new Error(conhecido || "Não foi possível validar o cartão. Confira os dados ou tente outro cartão."), { code: "token" });
+    }
+}
+let salvandoCartao = false;
 $("btn-salvar-cartao").addEventListener("click", async () => {
+<<<<<<< HEAD
     ["e-k-num", "e-k-val", "e-k-cvv", "e-k-doc"].forEach((i) => ($(i).textContent = ""));
     const numero = soDigitos($("k-num").value), nome = $("k-nome").value.trim(), cvv = $("k-cvv").value, doc = soDigitos($("k-doc").value);
+=======
+    if (salvandoCartao) return;                                                                      // duplo toque: uma validação por vez
+    ["e-k-num", "e-k-val", "e-k-cvv"].forEach((i) => ($(i).textContent = ""));
+    const numero = soDigitos($("k-num").value), nome = $("k-nome").value.trim().replace(/\s+/g, " "), cvv = $("k-cvv").value;
+>>>>>>> 25a9e5c (AMBIENTE manda sobre NODE_ENV)
     const [mm, aa] = $("k-val").value.split("/"), mes = Number(mm), ano = 2000 + Number(aa), agora = new Date();
     let falhou = false; const e = (id, m) => { $(id).textContent = m; falhou = true; };
     if (!luhn(numero)) e("e-k-num", "Número de cartão inválido. Confira os dígitos.");
@@ -494,15 +571,18 @@ $("btn-salvar-cartao").addEventListener("click", async () => {
     if (!ehTeste && !CARTOES_TESTE_MP.includes(numero) && !cpfValido(doc) && doc.length !== 14) e("e-k-doc", "Informe o CPF do titular do cartão (somente números válidos).");
     if (nome.length < 3) { falhou = true; erro("Informe o nome impresso no cartão."); }
     if (falhou) return;
-    const b = $("btn-salvar-cartao"), html = b.innerHTML; b.disabled = true; b.innerHTML = '<span class="spinner"></span> Validando…';
+    const b = $("btn-salvar-cartao"), html = b.innerHTML; salvandoCartao = true; b.disabled = true; b.innerHTML = '<span class="spinner"></span> Validando…';
     try {
         // Sandbox: manda só bandeira/últimos 4/validade. Produção: manda um TOKEN gerado pelo Mercado Pago (o número nunca passa pelo nosso servidor).
         const corpo = ehTeste ? { simulado: true, bandeira: bandeira(numero), ultimos4: numero.slice(-4), mes, ano } : { cardToken: await tokenDoCartao({ numero, nome, mes, ano, cvv, doc }) };
         await chamarFuncao("cartao/registrar", corpo);
         ["k-num", "k-val", "k-cvv", "k-nome", "k-doc"].forEach((i) => ($(i).value = ""));
         ok("Cartão validado e cadastrado ✓"); fechar("sheet-cartao");
-    } catch (err) { console.error(err); erro(err.message && err.message !== "falha" ? err.message : "Não foi possível validar o cartão. Confira os dados."); }
-    finally { b.disabled = false; b.innerHTML = html; }
+    } catch (err) {
+        console.error("cartão:", err.code || "", err.message);                                       // nunca registra número, CVV ou token
+        erro(err.message && err.message !== "falha" ? err.message : "Não foi possível validar o cartão. Confira os dados.");
+    }
+    finally { salvandoCartao = false; b.disabled = false; b.innerHTML = html; $("k-cvv").value = ""; }   // o CVV não fica na tela depois da tentativa
 });
 $("btn-remover-cartao").addEventListener("click", async () => {
     if (!confirm("Remover o cartão? Sem cartão cadastrado não é possível solicitar nem pagar serviços.")) return;

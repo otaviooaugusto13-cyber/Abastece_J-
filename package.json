@@ -9,7 +9,8 @@
     "gerar-chaves": "node scripts/gerar-chaves.js",
     "migrar": "node scripts/migrar-dados.js",
     "verificar": "node scripts/verificar-integridade.mjs && node scripts/auditoria-ui.mjs",
-    "cs:compilar": "tsc -p cs/tsconfig.json"
+    "cs:compilar": "tsc -p cs/tsconfig.json",
+    "test:ui": "node test/ui/loja-mobile.test.mjs && node test/ui/loja-valor.test.mjs && node test/ui/pagar.test.mjs"
   },
   "engines": {
     "node": ">=20"

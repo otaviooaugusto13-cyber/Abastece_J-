@@ -4,7 +4,11 @@ module.exports = (app, x) => {
   const porUsuario = (nome, max, janelaMs = 60_000) => limitar({ janelaMs, max, nome, porUsuario: true });
   const ehTeste = (u) => MODO_TESTE && u.teste === true && ["teste-loja", "teste-promotor"].includes(u.uid);
 
+  // Pré-cadastro de cartão (tokenização) é exigido por padrão. EXIGE_CARTAO_CADASTRADO=0 desliga a trava (o pagamento usa o Checkout Pro,
+  // em que o cartão/Pix é digitado no Mercado Pago): útil se a API de cartões do Mercado Pago ficar fora do ar e travar os pedidos.
+  const EXIGE_CARTAO = !["0", "false", "nao", "não"].includes(String(process.env.EXIGE_CARTAO_CADASTRADO ?? "1").trim().toLowerCase());
   async function exigirCartao(uid) {
+    if (!EXIGE_CARTAO) return;
     const c = await db.collection("cartoes").doc(uid).get();
     if (!c.exists || c.data().status !== "ativo") throw new Falha(402, "Cadastre um cartão de crédito válido para solicitar ou pagar serviços.", "cartao-obrigatorio");
   }
@@ -29,38 +33,78 @@ module.exports = (app, x) => {
   x.localDaLoja = localDaLoja; x.marcaDoPedido = marcaDoPedido; x.regiaoValida = regiaoValida; x.UFS = UFS;
   const somaDias = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
+  // ---------- Configuração pública de pagamento (o navegador lê daqui: uma só fonte da chave pública e da regra do cartão) ----------
+  app.get("/config/pagamentos", limitar({ janelaMs: 60_000, max: 120, nome: "pagamentos-publicos" }), (req, res) => {
+    res.json({ exigeCartao: EXIGE_CARTAO, publicKey: x.MP_PUBLIC_KEY || "" });   // a public key é pública por natureza (a secreta, MP_ACCESS_TOKEN, nunca sai do servidor)
+  });
+
   // ---------- Cartão (loja) ----------
+  const emCurso = new Set();   // uma tentativa por loja de cada vez (duplo toque / duas abas não criam dois cartões no Mercado Pago)
+  const MSG_CARTAO = "O Mercado Pago não aceitou este cartão. Confira número, validade e CVV, ou tente outro cartão.";
+  /** Cartões do cliente no Mercado Pago (lista vazia se a consulta falhar: limpeza é só de melhor esforço). */
+  const cartoesDoCliente = async (clienteId) => { try { const r = await x.mp(`/v1/customers/${encodeURIComponent(clienteId)}/cards`); return Array.isArray(r) ? r : Array.isArray(r?.cards) ? r.cards : []; } catch { return []; } };
+  const apagarCartaoMp = async (clienteId, cardId) => { try { await x.mp(`/v1/customers/${encodeURIComponent(clienteId)}/cards/${encodeURIComponent(cardId)}`, { method: "DELETE" }); return true; } catch (e) { console.warn("cartão não removido no MP:", e.detalhe?.status || e.message); return false; } };
+
   app.post("/cartao/registrar", porUsuario("cartao", 10), auth.exigir("loja"), envelope(async (req, res) => {
     const u = req.usuario, b = req.body || {};
-    let cartao, privado = {};
-    if (b.simulado === true) {
-      if (!ehTeste(u)) throw new Falha(403, "Só contas de teste podem usar esta rota.", "so-teste");
-      const ultimos4 = V.soDigitos(b.ultimos4);
-      if (ultimos4.length !== 4) throw new Falha(400, "cartão inválido", "cartao-invalido");
-      cartao = { bandeira: V.texto(b.bandeira || "cartão", "bandeira", { max: 20, obrigatorio: false }), ultimos4, mes: V.inteiro(Number(b.mes), "mes", { min: 1, max: 12 }), ano: V.inteiro(Number(b.ano), "ano", { min: 2000, max: 2100 }), simulado: true };
-    } else {
-      if (!x.MP_ACCESS_TOKEN) throw new Falha(500, "Cadastro de cartão não configurado no servidor.", "mp-nao-configurado");
-      const token = V.texto(b.cardToken, "token do cartão", { min: 8, max: 200 });
-      const email = u.email || `${u.uid}@abastece.ja`;
-      const busca = await x.mp(`/v1/customers/search?email=${encodeURIComponent(email)}`);
-      const clienteId = busca.results?.[0]?.id || (await x.mp("/v1/customers", { method: "POST", body: JSON.stringify({ email }) })).id;
-      const c = await x.mp(`/v1/customers/${clienteId}/cards`, { method: "POST", body: JSON.stringify({ token }) });
-      cartao = { bandeira: c.payment_method?.name || "cartão", ultimos4: String(c.last_four_digits), mes: c.expiration_month, ano: c.expiration_year, simulado: false };
-      privado = { mpCustomerId: String(clienteId), mpCardId: String(c.id) };
-    }
-    const lote = db.batch();
-    lote.set(db.collection("cartoes").doc(u.uid), { ...cartao, uid: u.uid, status: "ativo", atualizadoEm: FieldValue.serverTimestamp() });      // só dados de exibição
-    if (Object.keys(privado).length) lote.set(db.collection("cartoes_privado").doc(u.uid), { uid: u.uid, ...privado });                          // IDs do gateway: só servidor
-    await lote.commit();
-    res.json({ ok: true, cartao: { bandeira: cartao.bandeira, ultimos4: cartao.ultimos4, mes: cartao.mes, ano: cartao.ano } });
+    if (emCurso.has(u.uid)) throw new Falha(409, "Já estamos validando seu cartão. Aguarde alguns segundos.", "cartao-em-andamento");
+    emCurso.add(u.uid);
+    try {
+      let cartao, privado = {};
+      if (b.simulado === true) {
+        if (!ehTeste(u)) throw new Falha(403, "Só contas de teste podem usar esta rota.", "so-teste");
+        const ultimos4 = V.soDigitos(b.ultimos4);
+        if (ultimos4.length !== 4) throw new Falha(400, "cartão inválido", "cartao-invalido");
+        cartao = { bandeira: V.texto(b.bandeira || "cartão", "bandeira", { max: 20, obrigatorio: false }), ultimos4, mes: V.inteiro(Number(b.mes), "mes", { min: 1, max: 12 }), ano: V.inteiro(Number(b.ano), "ano", { min: 2000, max: 2100 }), simulado: true };
+      } else {
+        if (!x.MP_ACCESS_TOKEN) throw new Falha(500, "Cadastro de cartão não configurado no servidor.", "mp-nao-configurado");
+        const token = V.texto(b.cardToken, "token do cartão", { min: 8, max: 200 });
+        if (!/^[A-Za-z0-9_-]+$/.test(token)) throw new Falha(400, "Token do cartão inválido. Digite os dados do cartão novamente.", "cartao-invalido");
+        const email = u.email || `${u.uid}@abastece.ja`;
+        const busca = await x.mp(`/v1/customers/search?email=${encodeURIComponent(email)}`);
+        let clienteId = busca.results?.[0]?.id;
+        if (!clienteId) {
+          try { clienteId = (await x.mp("/v1/customers", { method: "POST", body: JSON.stringify({ email }) })).id; }
+          catch (e) { clienteId = (await x.mp(`/v1/customers/search?email=${encodeURIComponent(email)}`)).results?.[0]?.id; if (!clienteId) throw e; }   // criado por outra requisição no meio: reaproveita
+        }
+        const anterior = ((await db.collection("cartoes_privado").doc(u.uid).get()).data() || {}).mpCardId;
+        const adicionar = () => x.mp(`/v1/customers/${clienteId}/cards`, { method: "POST", body: JSON.stringify({ token }) });
+        let c;
+        try { c = await adicionar(); }
+        catch (e) {
+          if (e.codigo !== "mp" || [401, 403].includes(e.detalhe?.status)) throw e;
+          // Causa comum: o mesmo cartão já existe no cliente (foi "removido" aqui, mas continuava no Mercado Pago). Limpa os cartões antigos e tenta UMA vez de novo.
+          const velhos = (await cartoesDoCliente(clienteId)).filter((k) => k?.id && String(k.id) !== String(anterior));
+          const apagados = (await Promise.all(velhos.map((k) => apagarCartaoMp(clienteId, k.id)))).filter(Boolean).length;
+          if (!apagados) throw new Falha(422, MSG_CARTAO, "cartao-recusado", { causas: e.detalhe?.causas || [], status: e.detalhe?.status });
+          try { c = await adicionar(); } catch (e2) { throw new Falha(422, MSG_CARTAO, "cartao-recusado", { causas: e2.detalhe?.causas || [], status: e2.detalhe?.status }); }
+        }
+        if (!c?.id || !c?.last_four_digits) throw new Falha(502, "O Mercado Pago respondeu de forma inesperada. Tente de novo.", "mp");
+        cartao = { bandeira: c.payment_method?.name || "cartão", ultimos4: String(c.last_four_digits), mes: c.expiration_month, ano: c.expiration_year, simulado: false };
+        privado = { mpCustomerId: String(clienteId), mpCardId: String(c.id) };
+        // um cartão por loja: o anterior (se houver) sai do Mercado Pago depois que o novo foi aceito
+        if (anterior && String(anterior) !== String(c.id)) apagarCartaoMp(clienteId, anterior);
+      }
+      const lote = db.batch();
+      lote.set(db.collection("cartoes").doc(u.uid), { ...cartao, uid: u.uid, status: "ativo", atualizadoEm: FieldValue.serverTimestamp() });      // só dados de exibição
+      if (Object.keys(privado).length) lote.set(db.collection("cartoes_privado").doc(u.uid), { uid: u.uid, ...privado });                          // IDs do gateway: só servidor
+      await lote.commit();
+      res.json({ ok: true, cartao: { bandeira: cartao.bandeira, ultimos4: cartao.ultimos4, mes: cartao.mes, ano: cartao.ano } });
+    } finally { emCurso.delete(u.uid); }
   }));
   app.post("/cartao/remover", porUsuario("cartao", 10), auth.exigir("loja"), envelope(async (req, res) => {
-    await db.collection("cartoes").doc(req.usuario.uid).set({ status: "removido", atualizadoEm: FieldValue.serverTimestamp() }, { merge: true });
-    await db.collection("cartoes_privado").doc(req.usuario.uid).delete();
+    const uid = req.usuario.uid, priv = (await db.collection("cartoes_privado").doc(uid).get()).data();
+    if (priv?.mpCustomerId && priv?.mpCardId && x.MP_ACCESS_TOKEN) await apagarCartaoMp(priv.mpCustomerId, priv.mpCardId);   // sai também do Mercado Pago (senão cadastrar o mesmo cartão de novo falhava por duplicidade)
+    await db.collection("cartoes").doc(uid).set({ status: "removido", atualizadoEm: FieldValue.serverTimestamp() }, { merge: true });
+    await db.collection("cartoes_privado").doc(uid).delete();
     res.json({ ok: true });
   }));
 
   // ---------- Criar pedido (loja) ----------
+  /** Chave de idempotência enviada pelo navegador (um valor novo por formulário preenchido): duplo clique, retry de rede ou reenvio não criam pedido repetido. */
+  const chaveIdem = (v) => { if (v === undefined || v === null || v === "") return ""; if (typeof v !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(v)) throw new Falha(400, "Chave de envio inválida.", "dados-invalidos"); return v; };
+  const idDoPedido = (uid, chave) => "p" + require("crypto").createHash("sha256").update(`${uid}:${chave}`).digest("hex").slice(0, 38);   // id determinístico por (loja, chave): outra conta nunca colide
+
   app.post("/criarPedido", porUsuario("pedido", 20), operacao.exigir("missoes"), auth.exigir("loja"), envelope(async (req, res) => {
     const u = req.usuario, b = req.body || {};
     await exigirCartao(u.uid);
@@ -71,12 +115,18 @@ module.exports = (app, x) => {
     const cfg = await taxas.obter();                                    // taxas vigentes AGORA (editáveis pelo admin)
     const erroTurno = S.validarTurno(entrada, saida, cfg);
     if (erroTurno) throw new Falha(400, erroTurno, "turno-invalido");
-    const sp = S.calcularTurno(S.minutosEntre(entrada, saida), cfg);   // diária fixa: o cliente NUNCA define o preço. Fica congelada neste pedido (pagamentos_internos.split)
+    // Valor oferecido pela loja: piso = diária padrão, teto e passo em split.js (limitesOferta). Sem o campo, vale o padrão. A divisão (taxa MP, comissão,
+    // repasse) é SEMPRE recalculada aqui sobre o valor validado: o navegador nunca envia split, total, comissão ou repasse.
+    const oferta = S.validarOferta(b.valorCentavos, cfg);
+    if (oferta.erro) throw new Falha(400, oferta.erro, "valor-invalido", { ...S.limitesOferta(cfg) });
+    const cfgPedido = S.cfgComValor(cfg, oferta.valorCentavos);
+    const sp = S.calcularTurno(S.minutosEntre(entrada, saida), cfgPedido);   // congelada neste pedido (pagamentos_internos.split): pedido, aceite, pagamento e carteira leem DAQUI
+    const chave = chaveIdem(b.chaveEnvio);
     const [local, marca] = await Promise.all([localDaLoja(u.uid, b.local), marcaDoPedido(b.marcaId)]);
-    const ref = db.collection("solicitacoes").doc();
+    const ref = chave ? db.collection("solicitacoes").doc(idDoPedido(u.uid, chave)) : db.collection("solicitacoes").doc();   // sem argumento = id automático (passar undefined falha no Firestore)
     const pedido = {
       uid: u.uid, loja, data, entrada, saida, horario: `${entrada} – ${saida}`, minutos: sp.minutos, foco,
-      valorPromotorCentavos: sp.promotor, modelo: sp.modelo, status: "aberta", criadoEm: FieldValue.serverTimestamp(),
+      valorCentavos: sp.valor, valorPromotorCentavos: sp.promotor, modelo: sp.modelo, status: "aberta", criadoEm: FieldValue.serverTimestamp(),
       tipo: "padrao", exigeExecucao: true, local: { lat: local.lat, lng: local.lng }, regiao: { cidade: local.cidade, uf: local.uf }, raioM: C.GEO.RAIO_METROS, ...(marca || {})
     };
     if (b.promotorPreferido) {
@@ -85,11 +135,15 @@ module.exports = (app, x) => {
       pedido.promotorPreferido = pid; pedido.promotorPreferidoNome = String(pp.nome || "").slice(0, 100);
       pedido.exclusivoAte = Timestamp.fromMillis(Date.now() + 5 * 60 * 1000);
     }
-    const lote = db.batch();
-    lote.set(ref, pedido);
-    lote.set(db.collection("solicitacoes_financeiro").doc(ref.id), { uid: u.uid, ...visaoLoja(sp), criadoEm: FieldValue.serverTimestamp() });
-    lote.set(db.collection("pagamentos_internos").doc(ref.id), { uid: u.uid, split: sp, status: "criado", criadoEm: FieldValue.serverTimestamp() });
-    await lote.commit();
+    // Transação: se esta chave já criou o pedido, devolve o MESMO pedido (HTTP 200, repetido: true) em vez de criar outro.
+    const repetido = await db.runTransaction(async (tx) => {
+      if (chave) { const ja = await tx.get(ref); if (ja.exists) return ja.data().uid === u.uid; }
+      tx.set(ref, pedido);
+      tx.set(db.collection("solicitacoes_financeiro").doc(ref.id), { uid: u.uid, ...visaoLoja(sp), criadoEm: FieldValue.serverTimestamp() });
+      tx.set(db.collection("pagamentos_internos").doc(ref.id), { uid: u.uid, split: sp, status: "criado", criadoEm: FieldValue.serverTimestamp() });
+      return false;
+    });
+    if (repetido) { const f = (await db.collection("solicitacoes_financeiro").doc(ref.id).get()).data() || {}; return res.json({ id: ref.id, repetido: true, ...visaoLoja(f) }); }
     res.json({ id: ref.id, ...visaoLoja(sp) });
   }));
 

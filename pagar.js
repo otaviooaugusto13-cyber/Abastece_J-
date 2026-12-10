@@ -3,6 +3,7 @@ import { signInWithPopup, onAuthStateChanged } from "https://www.gstatic.com/fir
 import { auth, db, googleProvider, chamarFuncao, contaDeTeste } from "./firebase.js";
 import { calcularDiaria, visaoLoja, brl, fmtData, estaPago } from "./core.js";
 import { $, iniciarTema, registrarSW } from "./ui.js";
+import { configPagamento, carregarConfigPagamento } from "./pagamento-config.js";
 iniciarTema(); registrarSW();
 
 const params = new URLSearchParams(location.search);
@@ -27,13 +28,15 @@ onAuthStateChanged(auth, async (user) => {
 
     // A loja vê só valor do serviço + taxa fixa + total (o servidor recalcula tudo na hora de cobrar).
     let s; try { s = visaoLoja((await getDoc(doc(db, "solicitacoes_financeiro", id))).data() || {}); if (!Number.isInteger(s.total)) throw 0; }
-    catch (e) { s = visaoLoja(calcularDiaria()); }
+    catch (e) { s = visaoLoja(calcularDiaria("bronze", 0, { valorCentavos: pedido.valorCentavos })); }
     const teste = await contaDeTeste();
     $("btn-pagar").hidden = teste; $("btn-pagar-teste").hidden = !teste;
     try { const c = await getDoc(doc(db, "cartoes", user.uid)); semCartao = !(c.exists() && c.data().status === "ativo"); } catch (e) { semCartao = false; }
+    await carregarConfigPagamento(); semCartao = semCartao && configPagamento.exigeCartao;
     $("aviso-cartao").hidden = !semCartao; $("btn-pagar").disabled = $("btn-pagar-teste").disabled = semCartao;
     $("p-loja").textContent = pedido.loja; $("p-detalhe").textContent = `${fmtData(pedido.data)} · ${pedido.horario} · ${pedido.foco}${pedido.promotorNome ? " · " + pedido.promotorNome : ""}`;
-    $("p-valor").textContent = brl(s.valor); $("p-taxa").textContent = brl(s.taxaFixa); if ($("p-taxa").parentElement) $("p-taxa").parentElement.hidden = !s.taxaFixa;   // sem taxa extra neste modelo $("p-total").textContent = brl(s.total);
+    $("p-valor").textContent = brl(s.valor); $("p-taxa").textContent = brl(s.taxaFixa); if ($("p-taxa").parentElement) $("p-taxa").parentElement.hidden = !s.taxaFixa;   // sem taxa extra neste modelo
+    $("p-total").textContent = brl(s.total);                                 // (antes ficava dentro do comentário acima e o "Total a pagar" nunca aparecia)
 
     if (retorno === "success" || paymentId) {      // voltou do Mercado Pago
       mostrar("estado-aguardando");

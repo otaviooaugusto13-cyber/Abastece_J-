@@ -11,15 +11,16 @@ import { distanciaM, rumoRad } from "./geo.js";
 const ENVIO_MS = 10_000, REPETIR_NAO_HABILITADO_MS = 60_000;
 
 export function montarOnline() {
-    let watch = null, timer = null, retomar = null, fix = null, anterior = null, ligado = false;
+    let watch = null, timer = null, retomar = null, fix = null, anterior = null, ligado = false, emVoo = false;   // emVoo: com rede ruim os envios de 10 s não se empilham
 
     async function enviar() {
-        if (!ligado || !fix || document.hidden || !auth.currentUser) return;
+        if (!ligado || !fix || document.hidden || !auth.currentUser || emVoo) return;
+        emVoo = true;
         try { await chamarFuncao("promotor/online", { online: true, lat: fix.lat, lng: fix.lng, rumo: fix.rumo, precisao: fix.precisao }); }
         catch (e) {
             if (e.code === "promotor-nao-habilitado") { parar(false); retomar = setTimeout(iniciar, REPETIR_NAO_HABILITADO_MS); }   // ainda não liberado: tenta de novo depois
             /* rede/outros: o próximo ciclo tenta de novo; o servidor já esquece o promotor em 45 s */
-        }
+        } finally { emVoo = false; }
     }
     function iniciar() {
         if (ligado || !auth.currentUser || !("geolocation" in navigator)) return;

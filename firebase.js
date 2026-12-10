@@ -53,6 +53,7 @@ async function tokenAtual(forcar = false) {
 /** Mensagem legível quando o servidor não manda `erro` no corpo (antes virava só "falha"). */
 const MSG_STATUS = { 400: "Pedido inválido.", 401: "Sua sessão terminou. Entre novamente.", 403: "Você não tem permissão para esta ação.", 404: "Recurso não encontrado.", 429: "Muitas tentativas. Aguarde um instante.", 500: "Erro interno do servidor. Tente de novo." };
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+const TEMPO_MAX_MS = 45_000;
 
 /**
  * Chama a API do servidor (token no cabeçalho Authorization; nunca em URL). `metodo` padrão: POST (ou GET se corpo === null).
@@ -67,13 +68,18 @@ export async function chamarFuncao(nome, corpo = {}, metodo) {
         let r;
         try {
             const idToken = await tokenAtual(renovou);
-            r = await fetch(`${FUNCTIONS_BASE}/${nome}`, {
-                method: m, headers: { ...(m === "GET" ? {} : { "Content-Type": "application/json" }), Authorization: `Bearer ${idToken}` },
-                ...(m === "GET" ? {} : { body: JSON.stringify(corpo || {}) })
-            });
+            // Limite de tempo: sem ele, uma conexão pendurada deixava o botão em "Enviando…" para sempre. 45 s cobre o "despertar" do Render gratuito.
+            const ctl = new AbortController(), limite = setTimeout(() => ctl.abort(), TEMPO_MAX_MS);
+            try {
+                r = await fetch(`${FUNCTIONS_BASE}/${nome}`, {
+                    method: m, headers: { ...(m === "GET" ? {} : { "Content-Type": "application/json" }), Authorization: `Bearer ${idToken}` }, signal: ctl.signal,
+                    ...(m === "GET" ? {} : { body: JSON.stringify(corpo || {}) })
+                });
+            } finally { clearTimeout(limite); }
         } catch (e) {
             if (e.code === "sem-sessao" || String(e.code || "").startsWith("auth/")) throw e;
             if (idempotente && tentativa < 6) { await dormir(2500 * Math.min(tentativa + 1, 4)); continue; }
+            if (e?.name === "AbortError") throw Object.assign(new Error("O servidor demorou demais para responder. Confira a internet e tente de novo."), { code: "timeout" });   // POST: não repete sozinho (evita duplicar); a chave de envio do pedido torna o reenvio manual seguro
             throw Object.assign(new Error("Sem conexão com o servidor. Confira a internet e tente de novo."), { code: "rede" });
         }
         if (r.status === 401 && !renovou && (await r.clone().json().catch(() => ({}))).codigo === "sessao-invalida") { renovou = true; continue; }
