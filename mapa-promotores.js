@@ -1,6 +1,6 @@
 // Mapa de promotores online (visão da LOJA) — estilo "carrinhos" de app de transporte.
 //   • DarkMap (dark-map.js: Leaflet sob demanda + tema escuro); círculo = raio de atendimento definido pelo admin.
-//   • Os dados vêm de GET /loja/promotores-proximos (o SERVIDOR filtra por raio e devolve pins anônimos). Atualiza a cada 6 s com a aba visível
+//   • Os dados vêm de GET /loja/promotores-proximos (o SERVIDOR filtra por raio e devolve pins anônimos). Atualiza a cada 4 s com a aba visível
 //     e SÓ enquanto o cartão está na tela. Quando o raio muda (raio.js), o círculo e os pins se ajustam na hora e a lista é refeita no servidor.
 //   • Sem promotores no raio: mensagem clara (sem mapa vazio mudo). Sem localização da loja: botão para definir. Sem Leaflet/rede: só o contador.
 //   • Todo texto entra por textContent: nada vindo do servidor vira HTML.
@@ -17,7 +17,7 @@ const CENTRO_PADRAO = { lat: -22.4358, lng: -46.8231 };   // Itapira/SP (sede): 
 // Motivos legíveis (antes só iam para o console do navegador, onde a loja nunca olha)
 const MOTIVOS = { "sem-chave": "Chave do Google Maps ausente", bloqueado: "O Google Maps foi bloqueado (rede, bloqueador de anúncios ou CSP)", "tempo-esgotado": "O Google Maps demorou demais para responder", indisponivel: "O Google Maps não inicializou", auth: "O Google recusou a chave do mapa (confira restrição de domínio, API ativada e faturamento)" };
 
-const A_CADA_MS = 6000;
+const A_CADA_MS = 4000;   // 15 consultas/min (o servidor aceita 40)
 // O Leaflet, os blocos do mapa e o tema escuro agora vêm do DarkMap (dark-map.js).
 const CARRO = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M7 3.5h10a2 2 0 0 1 2 2V18a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18V5.5a2 2 0 0 1 2-2z" fill="#FFD13B" stroke="#1b1b1b" stroke-width="1.2"/><rect x="7" y="6" width="10" height="4" rx="1" fill="#1b1b1b" opacity=".75"/><rect x="7" y="14.5" width="10" height="3" rx="1" fill="#1b1b1b" opacity=".6"/></svg>';
 
@@ -74,7 +74,8 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
             if (!forcar && chaveLayout === enquadrado) return;
             enquadrado = chaveLayout;
             mapa.invalidateSize({ animate: false });   // o Leaflet guarda o tamanho antigo do quadro; mede de novo antes de calcular o zoom
-            mapa.fitBounds(circulo.getBounds(), { paddingTopLeft: [m.left, m.top], paddingBottomRight: [m.right, m.bottom], animate: false });
+            // Limites calculados só pela geografia: circle.getBounds() depende do zoom em que o círculo foi desenhado por último.
+            mapa.fitBounds(L.latLng(loja.lat, loja.lng).toBounds(kmDesenhado * 2000), { paddingTopLeft: [m.left, m.top], paddingBottomRight: [m.right, m.bottom], animate: false });
         };
         return {
             raio(km) {
