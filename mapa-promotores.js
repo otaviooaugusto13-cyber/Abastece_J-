@@ -63,6 +63,7 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
     async function adaptadorLeaflet(loja, semLoja = false) {
         const { DarkMap } = await import("./dark-map.js");   // sob demanda: se o arquivo não existir, só o mapa de reserva falha (falhaMapa) — o login e o painel não dependem dele
         const quadro = novoQuadro();
+        document.querySelectorAll(".mapa-credito, .sm-rodape").forEach((e) => { e.textContent = e.textContent.replace("© Google", "© OpenStreetMap"); });   // se o Google caiu, o crédito volta a ser o certo
         const dm = await DarkMap.create(quadro, { center: [loja.lat, loja.lng], zoom: 12, zoomControl: false, scrollWheelZoom: false, locateButton: false, attributionPosition: "bottomright", aoFalharTiles: () => avisarMapa("Os blocos do mapa não carregaram (internet fraca ou bloqueio de conteúdo). Os promotores continuam sendo contados acima.") });
         const L = dm.L, mapa = dm.map, pins = new Map(); let kmDesenhado = null, enquadrado = "";
         mapa.options.zoomSnap = 0.25;

@@ -101,6 +101,10 @@ html:has(body.home-ativa) { overflow: hidden; overscroll-behavior: none; }
 }
 .home-mapa .mapa-fundo .mp-vazio p { margin: 0; color: var(--text); }
 /* Sem mapa (chave ausente/recusada, rede): fundo escuro liso + avisos em cartão, em vez de texto solto no topo */
+/* Crédito do OpenStreetMap: aparece ao abrir o mapa e some após 5 s (permitido pela guia de atribuição da OSMF). Continua escrito no painel "Sua loja". */
+.home-mapa .mapa-fundo .leaflet-control-attribution { background: transparent; box-shadow: none; padding: 0 6px 2px; font-size: 10px; line-height: 1.4; color: rgba(255, 255, 255, .75); text-shadow: 0 1px 2px #000; animation: mp-credito-some .6s ease 5s forwards; }
+@keyframes mp-credito-some { to { opacity: 0; visibility: hidden; } }
+.home-mapa .mapa-fundo .leaflet-control-attribution a { color: inherit; }
 .mp-sem-mapa { background: #1e1e24; }
 .mp-sem-mapa .mp-aviso-mapa { position: absolute; left: 0; right: 0; top: 46%; text-align: center; margin: 0; }
 .home-mapa .mapa-fundo .mp-sem-mapa .mp-vazio { position: absolute; left: 14px; right: 14px; bottom: 16px; max-width: 520px; margin-inline: auto; padding: 10px 14px; border-radius: 16px;
