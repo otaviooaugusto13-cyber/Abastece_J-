@@ -72,17 +72,6 @@ export const ENEAGRAMA_TESTE_ORIGEM = (() => { try { return ENEAGRAMA_TESTE_URL 
 // ---- Empresa emissora da nota ------------------------------
 // Aparece no cabeçalho da Nota de Serviço. Preencha com os dados reais.
 export const EMPRESA = {
-    razaoSocial: "ABASTECE JÁ INTERMEDIAÇÃO DE SERVIÇOS LTDA",
-    cnpj: "00.000.000/0001-00",
-    cidade: "Itapira / SP",
-    email: "otaviooaugusto13@gmail.com"
-};
-
-// ---- DADOS A PREENCHER ANTES DO LANÇAMENTO --------------------
-// Aparecem na landing (rodapé, FAQ), na Política de Privacidade e nos Termos. Enquanto o valor começar com "{{", o texto mostra o marcador para ninguém esquecer.
-// ---- Empresa emissora da nota ------------------------------
-// Aparece no cabeçalho da Nota de Serviço. Preencha com os dados reais.
-export const EMPRESA = {
     razaoSocial: "ABASTECE JÁ - OTÁVIO AUGUSTO MOREIRA TELINI",
     cnpj: "Pessoa Física (Responsável Legal)",
     cidade: "Itapira / SP",

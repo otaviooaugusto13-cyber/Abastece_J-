@@ -47,18 +47,39 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
         if (r.total === 0) { conta.textContent = `Nenhum promotor online em até ${km} km agora`; vazioTxt.textContent = "Seu pedido continua valendo: ele fica aberto e os promotores habilitados são avisados assim que entrarem online."; vazio.hidden = false; }
         else { conta.textContent = `${plural(r.total)} em até ${km} km`; vazio.hidden = true; }
     }
+    /** Espaço do mapa coberto pelo cartão do topo e pelo aviso de baixo, medido na tela. null = mapa fora da tela. */
+    function margens() {
+        const m = mapaEl.getBoundingClientRect(); if (!m.width || !m.height) return null;
+        const aviso = vazio.hidden ? null : vazio.getBoundingClientRect();
+        let top = Math.round(Math.max(0, topo.getBoundingClientRect().bottom - m.top)) + 12;
+        let bottom = aviso?.height ? Math.round(Math.max(0, m.bottom - aviso.top)) + 12 : 32;
+        const sobra = Math.max(0, m.height - 140);   // tela muito baixa (celular deitado): reduz as margens para o raio continuar visível
+        if (top + bottom > sobra) { const f = sobra / (top + bottom); top = Math.floor(top * f); bottom = Math.floor(bottom * f); }
+        return { top, right: 20, bottom, left: 20 };
+    }
+    /** Cada mapa nasce num nó novo: assim nada do anterior (ex.: aviso de erro do Google) sobra dentro do próximo. */
+    function novoQuadro() { const q = el("div", "mp-quadro"); mapaEl.replaceChildren(q); return q; }
     /** Mapa OpenStreetMap (Leaflet via dark-map.js): reserva quando não há chave do Google ou quando o Google falha. */
     async function adaptadorLeaflet(loja, semLoja = false) {
         const { DarkMap } = await import("./dark-map.js");   // sob demanda: se o arquivo não existir, só o mapa de reserva falha (falhaMapa) — o login e o painel não dependem dele
-        const dm = await DarkMap.create(mapaEl, { center: [loja.lat, loja.lng], zoom: 12, zoomControl: true, scrollWheelZoom: false, locateButton: false, attributionPosition: "bottomright", aoFalharTiles: () => avisarMapa("Os blocos do mapa não carregaram (internet fraca ou bloqueio de conteúdo). Os promotores continuam sendo contados acima.") });
-        const L = dm.L, mapa = dm.map, pins = new Map(); let kmDesenhado = null;
+        const quadro = novoQuadro();
+        const dm = await DarkMap.create(quadro, { center: [loja.lat, loja.lng], zoom: 12, zoomControl: false, scrollWheelZoom: false, locateButton: false, attributionPosition: "bottomright", aoFalharTiles: () => avisarMapa("Os blocos do mapa não carregaram (internet fraca ou bloqueio de conteúdo). Os promotores continuam sendo contados acima.") });
+        const L = dm.L, mapa = dm.map, pins = new Map(); let kmDesenhado = null, enquadrado = "";
+        mapa.options.zoomSnap = 0.25;
         if (!semLoja) L.marker([loja.lat, loja.lng], { icon: L.divIcon({ className: "mp-loja", html: "<span>🏪</span>", iconSize: [34, 34], iconAnchor: [17, 17] }), keyboard: false, interactive: false, zIndexOffset: 500 }).addTo(mapa);
         const circulo = semLoja ? null : L.circle([loja.lat, loja.lng], { radius: RAIO.raioKm * 1000, color: "#FFD13B", weight: 2, fillColor: "#FFD13B", fillOpacity: 0.08 }).addTo(mapa);
+        const enquadrar = (forcar) => {
+            const m = margens(); if (!circulo || kmDesenhado === null || !m) return;
+            const chaveLayout = JSON.stringify([m, mapaEl.offsetWidth, mapaEl.offsetHeight]);
+            if (!forcar && chaveLayout === enquadrado) return;
+            enquadrado = chaveLayout;
+            mapa.fitBounds(circulo.getBounds(), { paddingTopLeft: [m.left, m.top], paddingBottomRight: [m.right, m.bottom], animate: false });
+        };
         return {
             raio(km) {
                 if (!circulo || kmDesenhado === km) return;
                 circulo.setRadius(km * 1000); kmDesenhado = km;
-                mapa.fitBounds(circulo.getBounds(), { padding: [10, 10], animate: true });
+                enquadrar(true);
             },
             pins(lista) {
                 const vivos = new Set();
@@ -74,7 +95,7 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
                 }
                 for (const [id, m] of pins) if (!vivos.has(id)) { m.remove(); pins.delete(id); }
             },
-            invalidar() { mapa.invalidateSize(); },
+            invalidar() { mapa.invalidateSize(); enquadrar(false); },
             destruir() { dm.destroy?.(); mapaEl.textContent = ""; }
         };
     }
@@ -88,7 +109,7 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
         if (mp || falhaMapa) return !!mp;
         criando ||= (async () => {
             if (usarGoogle) {
-                try { mp = await criarMapaGoogle(mapaEl, { chave: GOOGLE_MAPS_KEY, centro: loja, carroSvg: CARRO, aoFalhar: voltarParaReserva, semLoja }); mapaSemLoja = semLoja; avisarMapa(""); document.querySelectorAll(".mapa-credito, .sm-rodape").forEach((e) => { e.textContent = e.textContent.replace("OpenStreetMap", "Google"); }); return; }
+                try { mp = await criarMapaGoogle(novoQuadro(), { margens, chave: GOOGLE_MAPS_KEY, centro: loja, carroSvg: CARRO, aoFalhar: voltarParaReserva, semLoja }); mapaSemLoja = semLoja; avisarMapa(""); document.querySelectorAll(".mapa-credito, .sm-rodape").forEach((e) => { e.textContent = e.textContent.replace("OpenStreetMap", "Google"); }); return; }
                 catch (e) { const m = MOTIVOS[e?.message] || "O Google Maps não carregou"; console.warn("[mapa] Google Maps indisponível, usando o mapa de reserva:", e?.message || e); avisarMapa(`${m}. Mostrando o mapa alternativo.`); usarGoogle = false; }   // sem rede/CSP/chave: cai para o OpenStreetMap
             }
             try { mp = await adaptadorLeaflet(loja, semLoja); mapaSemLoja = semLoja; }
@@ -123,6 +144,8 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
     function parar() { clearInterval(timer); timer = null; }
     const obs = typeof IntersectionObserver === "function" ? new IntersectionObserver((es) => { noAr = es.some((x) => x.isIntersecting); if (noAr && auth.currentUser) { ligar(); setTimeout(() => mp?.invalidar(), 100); } else parar(); }) : null;
     if (obs) obs.observe(raiz); else noAr = true;
+    // Cartões mudam de altura (aviso aparece/some, texto quebra, rotação da tela): reenquadra o raio.
+    if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(() => mp?.invalidar()); for (const alvo of [mapaEl, topo, vazio]) ro.observe(alvo); }
     window.addEventListener(EVENTO_RAIO, aoMudarRaio);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) atualizar(); });
     onAuthStateChanged(auth, (u) => { if (!u) { parar(); } else if (noAr) ligar(); });

@@ -95,6 +95,8 @@ export function iniciarSheetMapa(el, { dock } = {}) {
     topo.addEventListener("pointerup", soltar); topo.addEventListener("pointercancel", soltar);
     handle.addEventListener("click", () => { if (moveu) { moveu = false; return; } ir(estado === "aberto" ? "recolhido" : "aberto"); });
     window.addEventListener("resize", () => ir(estado));
+    // O sheet nasce com a tela ainda oculta (altura 0) e o "recolhido" não descia nada: reaplica quando a altura real aparece ou muda.
+    if (typeof ResizeObserver === "function") new ResizeObserver(() => { if (!arrastando) ir(estado); }).observe(el);
     ir("recolhido");
     return { abrir: () => ir("aberto"), recolher: () => ir("recolhido"), estado: () => estado };
 }

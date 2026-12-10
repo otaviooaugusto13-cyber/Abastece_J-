@@ -2,7 +2,7 @@
 // ABASTECE JÁ — Mapa Google (Maps JavaScript API) para o mapa de promotores da loja.
 // • Só é usado quando config.js tem GOOGLE_MAPS_KEY. Sem chave (ou se o Google falhar/recusar a chave), mapa-promotores.js volta sozinho
 //   para o mapa OpenStreetMap (dark-map.js): o mapa nunca fica em branco por causa disso.
-// • Visual escuro fixo (igual ao do app), zoom à direita, pins de carro girando conforme o rumo, círculo do raio de atendimento.
+// • Visual escuro fixo (igual ao do app), sem controles nativos, pins de carro girando conforme o rumo, círculo do raio de atendimento.
 // • A chave do navegador é pública por natureza: RESTRINJA no Google Cloud (Credenciais › Restrições de aplicativo › Sites) ao domínio do
 //   app e limite a API a "Maps JavaScript API". Defina um orçamento/alerta de uso no faturamento.
 // • Dependências do navegador entram por parâmetro (doc/janela) para os testes rodarem sem navegador.
@@ -27,10 +27,11 @@ const ouvintesAuth = new Set();
 
 /** Carrega o script do Google uma única vez. Rejeita se a rede/CSP bloquear ou se passar de 12 s. */
 export function carregarGoogleMaps(chave, { doc = globalThis.document, janela = globalThis.window } = {}) {
+    if (janela?.__abasteceChaveRecusada) return Promise.reject(new Error("auth"));   // chave já recusada nesta página: não recria um mapa que só mostraria o erro do Google
     if (janela?.google?.maps?.Map) return Promise.resolve(janela.google);
     if (!chave) return Promise.reject(new Error("sem-chave"));
     if (janela.__abasteceCarregando) return janela.__abasteceCarregando;
-    janela.gm_authFailure = () => { for (const f of [...ouvintesAuth]) f(); };   // o Google chama isto quando a chave é inválida/restrita
+    janela.gm_authFailure = () => { janela.__abasteceChaveRecusada = true; for (const f of [...ouvintesAuth]) f(); };   // o Google chama isto quando a chave é inválida/restrita
     janela.__abasteceCarregando = new Promise((res, rej) => {
         const falhar = (m) => { janela.__abasteceCarregando = null; delete janela[CALLBACK]; rej(new Error(m)); };
         const timer = setTimeout(() => falhar("tempo-esgotado"), TEMPO_MAX_MS);
@@ -50,17 +51,29 @@ export function iconeCarro(carroSvg, rumo = 0) {
     return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
+// Aviso de erro que o próprio Google desenha dentro do mapa (chave, faturamento, cota). Nem todos disparam gm_authFailure.
+const ERRO_NA_TELA = /não carregou o Google Maps|carregar o Google Maps corretamente|(didn't|can't) load Google Maps/i;
+function vigiarErro(el, aoErrar) {
+    if (typeof MutationObserver !== "function" || typeof Node !== "function" || !(el instanceof Node)) return null;
+    const obs = new MutationObserver(() => { if (el.querySelector(".gm-err-container") || ERRO_NA_TELA.test(el.textContent)) { obs.disconnect(); aoErrar(); } });
+    obs.observe(el, { childList: true, subtree: true });
+    return obs;
+}
+
 /**
  * Cria o mapa e devolve o adaptador usado por mapa-promotores.js:
  *   raio(km) · pins(lista) · invalidar() · destruir()
+ * `margens()` devolve o espaço coberto pelos cartões flutuantes ({top,right,bottom,left}) ou null se o mapa não está visível.
  * @param {HTMLElement} el  @param {{chave:string, centro:{lat:number,lng:number}, carroSvg:string, aoFalhar?:()=>void}} o
  */
-export async function criarMapaGoogle(el, { chave, centro, carroSvg, aoFalhar, doc, janela, semLoja = false }) {
+export async function criarMapaGoogle(el, { chave, centro, carroSvg, aoFalhar, doc, janela, semLoja = false, margens }) {
     const google = await carregarGoogleMaps(chave, { doc, janela }), gm = google.maps;
     const pos = { lat: centro.lat, lng: centro.lng }, pins = new Map(); let kmAtual = null, morto = false;
     const mapa = new gm.Map(el, {
-        center: pos, zoom: 12, styles: ESTILO_ESCURO, backgroundColor: "#121212", disableDefaultUI: true,
-        zoomControl: true, zoomControlOptions: { position: gm.ControlPosition.RIGHT_CENTER }, gestureHandling: "greedy", clickableIcons: false, keyboardShortcuts: false
+        center: pos, zoom: 12, styles: ESTILO_ESCURO, backgroundColor: "#121212",
+        disableDefaultUI: true, zoomControl: false, mapTypeControl: false, streetViewControl: false, fullscreenControl: false, clickableIcons: false,
+        gestureHandling: "greedy", keyboardShortcuts: false,
+        isFractionalZoomEnabled: true   // o raio preenche a área livre; com zoom inteiro sobrava até metade da tela
     });
     // semLoja: a loja ainda não definiu a localização → mapa só para navegar (sem pin da loja nem círculo de raio no centro "chutado")
     const lojaMarker = semLoja ? null : new gm.Marker({
@@ -70,12 +83,24 @@ export async function criarMapaGoogle(el, { chave, centro, carroSvg, aoFalhar, d
     const circulo = semLoja ? null : new gm.Circle({ map: mapa, center: pos, radius: 1000, strokeColor: DOURADO, strokeWeight: 2, strokeOpacity: 1, fillColor: DOURADO, fillOpacity: 0.08, clickable: false });
     const falhou = () => { if (!morto) { morto = true; aoFalhar?.(); } };
     ouvintesAuth.add(falhou);
+    const vigia = vigiarErro(el, falhou);
+    let enquadrado = "";
+    // Só reenquadra quando o raio ou o layout mudam: a atualização a cada 6 s não desfaz o arrasto/zoom do usuário.
+    const enquadrar = (forcar) => {
+        if (!circulo || kmAtual === null) return;
+        const m = margens ? margens() : { top: 24, right: 24, bottom: 24, left: 24 };
+        if (!m) return;
+        const chaveLayout = JSON.stringify([m, el.offsetWidth, el.offsetHeight]);
+        if (!forcar && chaveLayout === enquadrado) return;
+        const b = circulo.getBounds?.(); if (!b) return;
+        enquadrado = chaveLayout; mapa.fitBounds(b, m);
+    };
     const icone = (rumo) => ({ url: iconeCarro(carroSvg, rumo), scaledSize: new gm.Size(30, 30), anchor: new gm.Point(15, 15) });
 
     return {
         raio(km) {
             if (!circulo || kmAtual === km) return; kmAtual = km; circulo.setRadius(km * 1000);
-            const b = circulo.getBounds?.(); if (b) mapa.fitBounds(b, { top: 120, right: 24, bottom: 140, left: 24 });
+            enquadrar(true);
         },
         pins(lista) {
             const vivos = new Set();
@@ -86,7 +111,7 @@ export async function criarMapaGoogle(el, { chave, centro, carroSvg, aoFalhar, d
             }
             for (const [id, m] of pins) if (!vivos.has(id)) { m.marcador.setMap(null); pins.delete(id); }
         },
-        invalidar() { gm.event?.trigger?.(mapa, "resize"); },
-        destruir() { morto = true; ouvintesAuth.delete(falhou); for (const m of pins.values()) m.marcador.setMap(null); pins.clear(); circulo?.setMap(null); lojaMarker?.setMap(null); el.textContent = ""; }
+        invalidar() { gm.event?.trigger?.(mapa, "resize"); enquadrar(false); },
+        destruir() { morto = true; vigia?.disconnect(); ouvintesAuth.delete(falhou); for (const m of pins.values()) m.marcador.setMap(null); pins.clear(); circulo?.setMap(null); lojaMarker?.setMap(null); el.textContent = ""; }
     };
 }
