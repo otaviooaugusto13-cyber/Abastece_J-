@@ -73,6 +73,7 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
             const chaveLayout = JSON.stringify([m, mapaEl.offsetWidth, mapaEl.offsetHeight]);
             if (!forcar && chaveLayout === enquadrado) return;
             enquadrado = chaveLayout;
+            mapa.invalidateSize({ animate: false });   // o Leaflet guarda o tamanho antigo do quadro; mede de novo antes de calcular o zoom
             mapa.fitBounds(circulo.getBounds(), { paddingTopLeft: [m.left, m.top], paddingBottomRight: [m.right, m.bottom], animate: false });
         };
         return {
@@ -101,7 +102,7 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
     }
     /** O Google recusou a chave (ou caiu) depois de criado: troca para o OpenStreetMap e redesenha, dizendo o motivo na tela. */
     async function voltarParaReserva() {
-        usarGoogle = false; mp?.destruir?.(); mp = null; criando = null; avisarMapa(`${MOTIVOS.auth}. Mostrando o mapa alternativo.`);
+        usarGoogle = false; mp?.destruir?.(); mp = null; criando = null; avisarMapa(""); console.warn(`[mapa] ${MOTIVOS.auth}. Mostrando o mapa alternativo.`);   // recado técnico: não vai para a tela da loja
         if (ultima) await desenhar(ultima);
     }
     async function garantirMapa(loja, semLoja = false) {
@@ -110,7 +111,7 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
         criando ||= (async () => {
             if (usarGoogle) {
                 try { mp = await criarMapaGoogle(novoQuadro(), { margens, chave: GOOGLE_MAPS_KEY, centro: loja, carroSvg: CARRO, aoFalhar: voltarParaReserva, semLoja }); mapaSemLoja = semLoja; avisarMapa(""); document.querySelectorAll(".mapa-credito, .sm-rodape").forEach((e) => { e.textContent = e.textContent.replace("OpenStreetMap", "Google"); }); return; }
-                catch (e) { const m = MOTIVOS[e?.message] || "O Google Maps não carregou"; console.warn("[mapa] Google Maps indisponível, usando o mapa de reserva:", e?.message || e); avisarMapa(`${m}. Mostrando o mapa alternativo.`); usarGoogle = false; }   // sem rede/CSP/chave: cai para o OpenStreetMap
+                catch (e) { const m = MOTIVOS[e?.message] || "O Google Maps não carregou"; console.warn(`[mapa] ${m}. Usando o mapa de reserva:`, e?.message || e); usarGoogle = false; }   // sem rede/CSP/chave: cai para o OpenStreetMap
             }
             try { mp = await adaptadorLeaflet(loja, semLoja); mapaSemLoja = semLoja; }
             catch (e) { console.error("[mapa] o mapa de reserva também falhou:", e?.message || e); falhaMapa = true; mapaEl.hidden = true; area.classList.add("mp-sem-mapa"); avisarMapa(`Mapa indisponível agora (${MOTIVOS[e?.message] || "falha ao carregar o mapa"}). A contagem de promotores continua valendo.`); }
