@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.abasteceja.app",
+        "sha256_cert_fingerprints": ["A7:52:8F:2E:BE:19:7C:55:92:CE:09:B8:B9:22:8A:A4:84:F3:48:59:96:98:26:A0:79:D2:0F:29:DA:C3:7F:EC"]
+      }
+    }]

@@ -6,13 +6,14 @@
     <title>Política de Privacidade — Abastece Já</title>
     <meta name="description" content="Como o Abastece Já coleta, usa, compartilha e protege dados pessoais, em conformidade com a LGPD (Lei 13.709/2018).">
     <meta name="theme-color" content="#0b1324">
-    <link rel="manifest" href="manifest.json">
-    <link rel="icon" href="icons/icon-192.png">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="icon" href="/icons/icon-192.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
-    <link rel="stylesheet" href="style-landing.css">
-    <link rel="stylesheet" href="mobile.css">
+    <link rel="stylesheet" href="/style-landing.css">
+    <link rel="stylesheet" href="/mobile.css">
+    <script src="/pwa.js" defer></script>
 </head>
 <body>
 <header class="nav">
@@ -28,9 +29,9 @@
 <main class="legal">
     <a class="voltar" href="/">← Voltar ao início</a>
     <h1>Política de Privacidade</h1>
-    <p class="meta">Versão 1.0 · vigente desde o lançamento da plataforma · conforme a Lei Geral de Proteção de Dados (Lei nº 13.709/2018, “LGPD”).</p>
+    <p class="meta">Versão 1.1 · última atualização: 10 de dezembro de 2026 · conforme a Lei Geral de Proteção de Dados (Lei nº 13.709/2018, “LGPD”).</p>
 
-    <p>Esta política explica quais dados pessoais o Abastece Já trata, por que, com quem compartilha e quais são os seus direitos. Ela vale para <strong>lojas</strong> (contratantes), <strong>promotores</strong> (prestadores autônomos) e visitantes do site.</p>
+    <p>Esta política explica quais dados pessoais o Abastece Já trata, por que, com quem compartilha e quais são os seus direitos. Ela vale para <strong>lojas</strong> (contratantes), <strong>promotores</strong> (prestadores autônomos) e visitantes do site, inclusive quem usa o aplicativo Android do Abastece Já, que abre o mesmo serviço publicado em abastece-ja.onrender.com.</p>
 
     <h2>1. Quem é o controlador</h2>
     <p>O controlador dos dados é <strong id="p-razao">Abastece Já Intermediação de Serviços Ltda</strong>, CNPJ <span id="p-cnpj">{{CNPJ_EMPRESA}}</span>, com sede em <span id="p-cidade">—</span>. Canal de privacidade (encarregado/DPO): <a id="p-email" href="#">—</a>.</p>
@@ -83,16 +84,24 @@
     <h2>8. Seus direitos (art. 18 da LGPD)</h2>
     <p>Você pode, a qualquer momento, solicitar: confirmação de que tratamos seus dados; acesso; correção; anonimização, bloqueio ou eliminação de dados desnecessários ou tratados em desconformidade; portabilidade; informação sobre compartilhamentos; informação sobre a possibilidade de não consentir e suas consequências; revogação do consentimento; e eliminação dos dados tratados com consentimento. Para exercer esses direitos escreva para <a class="p-email-link" href="#">o canal de privacidade</a>. Respondemos em prazo razoável e podemos pedir a confirmação da sua identidade. Você também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD).</p>
 
-    <h2>9. Menores de 18 anos</h2>
+    <h2>9. Exclusão da conta e dos dados</h2>
+    <p>Você pode pedir a exclusão da sua conta e dos dados pessoais associados a qualquer momento, sem precisar do aplicativo instalado: escreva para <a class="p-email-link" href="#">o canal de privacidade</a> com o assunto “Excluir minha conta”, a partir do e-mail cadastrado (ou informe o e-mail da conta no corpo da mensagem). Confirmamos sua identidade e concluímos o pedido em até 15 dias.</p>
+    <ul>
+        <li><strong>O que é apagado ou anonimizado:</strong> dados de cadastro e contato, CPF/CNPJ, chave Pix, localização, documentos e fotos enviados por você, preferências e tokens de notificação.</li>
+        <li><strong>O que pode ser mantido por obrigação legal ou defesa de direitos:</strong> registros de turnos, pagamentos, notas de serviço, estornos e trilhas de auditoria, pelo prazo exigido pela legislação fiscal, financeira e de defesa em processos; depois disso são eliminados ou anonimizados.</li>
+        <li>Desinstalar o aplicativo não exclui a conta nem os dados: o pedido acima é necessário.</li>
+    </ul>
+
+    <h2>10. Menores de 18 anos</h2>
     <p>O cadastro de promotores é permitido a partir de 16 anos, com autorização de um responsável legal, horário apenas diurno e restrição de alguns setores. Os dados do responsável são tratados apenas para comprovar essa autorização. Não direcionamos a plataforma a menores de 16 anos.</p>
 
-    <h2>10. Cookies e armazenamento local</h2>
+    <h2>11. Cookies e armazenamento local</h2>
     <p>Usamos armazenamento do navegador (localStorage, sessionStorage), service worker e tokens de sessão para manter você conectado, guardar preferências e permitir o uso com internet instável. Não usamos cookies de publicidade.</p>
 
-    <h2>11. Alterações desta política</h2>
+    <h2>12. Alterações desta política</h2>
     <p>Podemos atualizar esta política. Mudanças relevantes serão avisadas no site ou no painel, e a versão vigente estará sempre nesta página.</p>
 
-    <p class="meta">Dúvidas? Fale com o suporte pelo <a href="https://wa.me/551995350637" target="_blank" rel="noopener">WhatsApp</a> ou escreva para o canal de privacidade acima. Veja também os <a href="/#faq">Termos de Uso e perguntas frequentes</a>.</p>
+    <p class="meta">Dúvidas? Fale com o suporte pelo <a class="p-zap-link" href="https://wa.me/551995350637" target="_blank" rel="noopener">WhatsApp</a> ou escreva para o canal de privacidade acima. Veja também os <a href="/#faq">Termos de Uso e perguntas frequentes</a>.</p>
 </main>
 
 <footer class="foot">
@@ -109,15 +118,6 @@
     </div>
 </footer>
 
-<script type="module">
-    import { EMPRESA, CNPJ_EMPRESA, EMAIL_PRIVACIDADE, marcadorPendente } from "./config.js";
-    const $ = (id) => document.getElementById(id);
-    const cnpj = [$("p-cnpj"), $("f-cnpj")];
-    for (const el of cnpj) { el.textContent = CNPJ_EMPRESA; if (marcadorPendente(CNPJ_EMPRESA)) el.classList.add("pendente"); }
-    $("p-razao").textContent = EMPRESA.razaoSocial; $("p-cidade").textContent = EMPRESA.cidade;
-    const mail = `mailto:${EMAIL_PRIVACIDADE}?subject=${encodeURIComponent("Privacidade — pedido de titular (LGPD)")}`;
-    $("p-email").textContent = EMAIL_PRIVACIDADE; $("p-email").href = mail;
-    document.querySelectorAll(".p-email-link").forEach((a) => { a.href = mail; });
-</script>
+<script type="module" src="/privacidade.js"></script>
 </body>
 </html>
