@@ -80,12 +80,22 @@ export const EMPRESA = {
 
 // ---- DADOS A PREENCHER ANTES DO LANÇAMENTO --------------------
 // Aparecem na landing (rodapé, FAQ), na Política de Privacidade e nos Termos. Enquanto o valor começar com "{{", o texto mostra o marcador para ninguém esquecer.
-export const CNPJ_EMPRESA = "{{CNPJ_EMPRESA}}";                                  // ex.: "12.345.678/0001-90" (o EMPRESA.cnpj acima é usado só na nota; mantenha os dois iguais)
-export const REGIAO_ATENDIMENTO = ["{{CIDADES_ATENDIDAS_NO_LANCAMENTO}}"];       // ex.: ["Itapira/SP", "Mogi Guaçu/SP"]
-export const TREINAMENTO_TEMPO_MEDIO = "{{TEMPO_MEDIO_TREINAMENTO}}";            // ex.: "cerca de 40 minutos por categoria"
+// ---- Empresa emissora da nota ------------------------------
+// Aparece no cabeçalho da Nota de Serviço. Preencha com os dados reais.
+export const EMPRESA = {
+    razaoSocial: "ABASTECE JÁ - OTÁVIO AUGUSTO MOREIRA TELINI",
+    cnpj: "Pessoa Física (Responsável Legal)",
+    cidade: "Itapira / SP",
+    email: "otaviooaugusto13@gmail.com"
+};
+
+// ---- DADOS A PREENCHER ANTES DO LANÇAMENTO --------------------
+// Aparecem na landing (rodapé, FAQ), na Política de Privacidade e nos Termos. Enquanto o valor começar com "{{", o texto mostra o marcador para ninguém esquecer.
+export const CNPJ_EMPRESA = "Responsável: Otávio Augusto Moreira Telini (Pessoa Física)";
+export const REGIAO_ATENDIMENTO = ["Itapira/SP", "Mogi Guaçu/SP", "Mogi Mirim/SP"];
+export const TREINAMENTO_TEMPO_MEDIO = "cerca de 30 minutos por categoria";
 export const EMAIL_PRIVACIDADE = EMPRESA.email;                                  // canal do encarregado (DPO) / pedidos de titulares da LGPD
 export const marcadorPendente = (v) => String(v || "").includes("{{");
-
 // ---- Contato / suporte -------------------------------------
 export const WHATSAPP_SUPORTE = "551995350637"; // só dígitos, com 55 + DDD
 export const NOME_SUPORTE = "Suporte TI";        // nome que o usuário vê nas mensagens da equipe
