@@ -7,7 +7,7 @@ module.exports = (app, x) => {
   const PIX_CARENCIA_MS = 24 * 3600_000;     // após trocar a chave Pix, saques ficam travados por 24 h (proteção contra sequestro de conta)
   const enviarCSV = (res, nome, csv) => { res.setHeader("Content-Type", "text/csv; charset=utf-8"); res.setHeader("Content-Disposition", `attachment; filename="${nome}"`); res.setHeader("X-Content-Type-Options", "nosniff"); res.send(csv); };
   x.enviarCSV = enviarCSV;
-  const ROTULO = { credito_diaria: "Diária recebida", liberacao: "Saldo liberado", saque: "Saque", saque_devolvido: "Saque devolvido", estorno: "Estorno", comissao: "Comissão", estorno_comissao: "Estorno de comissão" };
+  const ROTULO = { credito_diaria: "Repasse do serviço", liberacao: "Repasse liberado (serviço aprovado)", indenizacao_deslocamento: "Indenização de deslocamento", taxa_cancelamento: "Taxa de cancelamento tardio", saque: "Saque", saque_devolvido: "Saque devolvido", estorno: "Estorno", comissao: "Comissão", estorno_comissao: "Estorno de comissão" };
 
   app.get("/carteira", auth.exigir("promotor"), envelope(async (req, res) => {
     const uid = req.usuario.uid;

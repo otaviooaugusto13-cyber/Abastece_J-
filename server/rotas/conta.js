@@ -3,9 +3,11 @@
 const crypto = require("crypto");
 const Enea = require("../lib/eneagrama");           // Eneagrama automático (resultado do teste vinculado sem digitação)
 
+const Recebimento = require("../lib/recebimento");
+
 module.exports = (app, x) => {
-  const { db, FieldValue, auth, V, C, Cripto, Falha, envelope, limitar, habilitacao, perfisDasClaims, PERFIS, operacao } = x;
-  const TERMOS_VERSAO = "2026-12";   // bump: Termos reescritos (taxa MP + comissão, cancelamento, região, privacidade)
+  const { db, FieldValue, auth, V, C, Cripto, Falha, envelope, limitar, habilitacao, perfisDasClaims, PERFIS, operacao, ehRoot } = x;
+  const TERMOS_VERSAO = "2026-12-12";   // bump: Termos reescritos (custódia/repasse, cancelamento com estorno, autonomia do prestador)
   const lim = limitar({ janelaMs: 60_000, max: 12, nome: "conta" });
   const ctxCampo = (campo, uid) => `profissionais_privado/${campo}/${uid}`;
   const nomeSeguro = (n) => { try { return V.texto(n || "", "nome", { max: 100, obrigatorio: false }); } catch { return ""; } };
@@ -132,13 +134,20 @@ module.exports = (app, x) => {
     res.json({ ok: true, idade: info.idade ?? null, menor: info.menor ?? null });
   }));
 
-  app.put("/perfil/promotor/pix", lim, auth.exigir("promotor"), envelope(async (req, res) => {
+  // Dados de recebimento: chave Pix (CPF, celular, e-mail, aleatória) OU conta bancária de qualquer banco. O titular tem de ter o MESMO CPF do cadastro. (lib/recebimento.js)
+  const gravarRecebimento = async (req, res, corpo) => {
     auth.exigirRecente(req.usuario);                                                    // sensível: login recente
-    const uid = req.usuario.uid, pix = V.chavePix(req.body?.tipo, req.body?.chave);
-    await db.collection("profissionais_privado").doc(uid).set({ uid, pixEnc: Cripto.cifrar(pix, ctxCampo("pix", uid)), pixTipo: pix.tipo, pixAlteradoEm: FieldValue.serverTimestamp() }, { merge: true });
-    await auth.auditar(req, "perfil.pix.alterar", uid, { tipo: pix.tipo });
-    res.json({ ok: true, pix: { tipo: pix.tipo, chaveMascarada: V.mascararChave(pix.chave) } });
-  }));
+    const uid = req.usuario.uid, priv = (await db.collection("profissionais_privado").doc(uid).get()).data() || {};
+    const cpfCad = priv.cpfEnc ? V.soDigitos(Cripto.decifrar(priv.cpfEnc, ctxCampo("cpf", uid))) : "";
+    const r = Recebimento.validarRecebimento(V, corpo, { cpfCadastrado: cpfCad });
+    await db.collection("profissionais_privado").doc(uid).set({ uid, pixEnc: Cripto.cifrar(r, ctxCampo("pix", uid)), pixTipo: r.tipo, recebimentoForma: r.forma, pixAlteradoEm: FieldValue.serverTimestamp() }, { merge: true });
+    await auth.auditar(req, "perfil.recebimento.alterar", uid, { forma: r.forma, tipo: r.tipo, banco: r.banco || null });
+    const resumo = Recebimento.resumoMascarado(V, r);
+    res.json({ ok: true, recebimento: resumo, pix: resumo.forma === "pix" ? { tipo: resumo.tipo, chaveMascarada: resumo.chaveMascarada } : null });
+  };
+  app.put("/perfil/promotor/recebimento", lim, auth.exigir("promotor"), envelope((req, res) => gravarRecebimento(req, res, req.body)));
+  app.put("/perfil/promotor/pix", lim, auth.exigir("promotor"), envelope((req, res) => gravarRecebimento(req, res, { forma: "pix", tipo: req.body?.tipo, chave: req.body?.chave, titularCpf: req.body?.titularCpf })));   // rota antiga (mesma regra de titularidade)
+  app.get("/recebimento/bancos", auth.exigir("promotor"), envelope(async (req, res) => { res.json({ bancos: Recebimento.BANCOS.map(({ codigo, nome }) => ({ codigo, nome })), tiposConta: Recebimento.TIPOS_CONTA }); }));
 
   /** Dados do próprio profissional, decifrados e mascarados quando possível. */
   app.get("/perfil/privado", auth.exigir("promotor"), envelope(async (req, res) => {
@@ -149,7 +158,8 @@ module.exports = (app, x) => {
     res.json({
       temCpf: !!cpf, cpfMascarado: cpf ? V.mascararCPF(cpf) : "", nascimento: nasc || "", nascimentoTravado: !!nasc, telefone: tel || "",
       idade, menor: idade !== null && idade < C.IDADE_MAIORIDADE,
-      pix: pix ? { tipo: pix.tipo, chaveMascarada: V.mascararChave(pix.chave) } : null,
+      pix: pix?.forma !== "conta" && pix ? { tipo: pix.tipo, chaveMascarada: V.mascararChave(pix.chave) } : null,
+      recebimento: Recebimento.resumoMascarado(V, pix),
       responsavel: resp ? { nome: resp.nome, parentesco: resp.parentesco, cpfMascarado: V.mascararCPF(resp.cpf), telefone: V.mascararTelefone(resp.telefone) } : null,
       autorizacaoResponsavel: !!p.autorizacaoResponsavelEm
     });
@@ -235,7 +245,8 @@ module.exports = (app, x) => {
     if (portal !== undefined && !PERFIS.includes(portal)) throw new Falha(400, "Portal inválido.", "dados-invalidos");
     if (contaDeMarca(u)) return res.json({ estado: "outro-perfil", role: "marca", perfis: [], sugerido: null, destino: "/marca.html", atualizarToken: false });
     const [claims, l, p] = await Promise.all([auth.claimsDe(u.uid), db.collection("contratantes").doc(u.uid).get(), db.collection("profissionais").doc(u.uid).get()]);
-    const tem = new Set(perfisDasClaims(claims)); if (l.exists) tem.add("loja"); if (p.exists) tem.add("promotor");
+    const ehRootConta = ehRoot(u);                                   // e-mail Root verificado: o painel ADM sempre está disponível, sem segundo login
+    const tem = new Set(perfisDasClaims(claims)); if (l.exists) tem.add("loja"); if (p.exists) tem.add("promotor"); if (ehRootConta) tem.add("admin");
     const perfis = PERFIS.filter((x) => tem.has(x));
     const alvo = portal ?? (perfis.includes(claims.role) ? claims.role : perfis.length === 1 ? perfis[0] : null);
     const comerciais = perfis.filter((x) => x !== "admin");          // admin é privilégio, não "tipo de conta": não impede criar loja/promotor
@@ -243,9 +254,9 @@ module.exports = (app, x) => {
     if (!alvo) return res.json({ estado: "escolher", role: null, perfis, destino: null, atualizarToken: false });
     // `destino`: para onde o front deve levar a pessoa (o servidor decide pelo que a conta TEM, nunca pelo que o navegador pede)
     if (!perfis.includes(alvo)) return res.json({ estado: "outro-perfil", role: null, perfis, sugerido: comerciais[0] || null, destino: DESTINO[comerciais[0]] || null, atualizarToken: false });
-    const igual = claims.role === alvo && PERFIS.every((x) => perfis.includes(x) === perfisDasClaims(claims).includes(x)) && (alvo !== "promotor" || claims.treinado === !!p.data()?.treinamentoOk);
+    const igual = claims.role === alvo && (!ehRootConta || (claims.is_root === true && claims.admin === true)) && PERFIS.every((x) => perfis.includes(x) === perfisDasClaims(claims).includes(x)) && (alvo !== "promotor" || claims.treinado === !!p.data()?.treinamentoOk);
     if (!igual) {
-      await auth.definirPapel(u.uid, alvo, { perfis, ...(alvo === "promotor" ? { treinado: !!p.data()?.treinamentoOk } : {}) });
+      await auth.definirPapel(u.uid, alvo, { perfis, ...(alvo === "promotor" ? { treinado: !!p.data()?.treinamentoOk } : {}), ...(ehRootConta ? { admin: true, is_root: true } : {}) });
       await db.collection("usuarios").doc(u.uid).set({ uid: u.uid, role: alvo, perfis, migradoEm: FieldValue.serverTimestamp() }, { merge: true });
       if (claims.role !== alvo) { req.usuario = u; await auth.auditar(req, "sessao.trocar-perfil", u.uid, { de: claims.role || null, para: alvo }); }
     }

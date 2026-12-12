@@ -49,7 +49,7 @@ t("haversine: filtra por raio (<=), ordena do mais perto ao mais longe e ignora 
 });
 t("pin anônimo: sem uid/nome, coordenada arredondada a ~110 m, id estável e diferente do uid", () => {
   const p = pinAnonimo({ uid: "abc123", lat: -22.435812345, lng: -46.823199999, rumo: 45, distKm: 3.14159, nome: "Fulano" });
-  assert.deepEqual(Object.keys(p).sort(), ["distKm", "lat", "lng", "pin", "rumo"]); assert.equal(p.lat, -22.436); assert.equal(p.lng, -46.823); assert.equal(p.distKm, 3.1);
+  assert.deepEqual(Object.keys(p).sort(), ["distKm", "foto", "iniciais", "lat", "lng", "pin", "recente", "rumo"]); assert.equal(p.lat, -22.436); assert.equal(p.lng, -46.823); assert.equal(p.distKm, 3.1);
   assert.equal(p.pin, pinAnonimo({ uid: "abc123", lat: 0, lng: 0, distKm: 0 }).pin); assert.notEqual(p.pin, "abc123"); assert.equal(arredondar(1.23456), 1.235);
 });
 
@@ -66,7 +66,7 @@ t("mapa: 30 km → 10 km → 1 km muda quem aparece imediatamente; contador exat
 t("mapa: privacidade — a loja não recebe uid, nome nem coordenada exata; não consegue consultar outro ponto; ids estáveis entre consultas", async () => {
   ok(await online("p1", 4.1234));
   const a = await mapa(), b = await mapa("loja", { lat: "-23.5", lng: "-46.6", raio: "100", raioKm: "100" });                                  // parâmetros do navegador são ignorados
-  assert.equal(a.json.pins.length, 1); const pin = a.json.pins[0]; assert.deepEqual(Object.keys(pin).sort(), ["distKm", "lat", "lng", "pin", "rumo"]);
+  assert.equal(a.json.pins.length, 1); const pin = a.json.pins[0]; assert.deepEqual(Object.keys(pin).sort(), ["distKm", "foto", "iniciais", "lat", "lng", "pin", "recente", "rumo"]);
   assert.ok(!JSON.stringify(a.json).includes("p1") && !JSON.stringify(a.json).includes("Secreto")); assert.equal(pin.lat, arredondar(ponto(4.1234).lat)); assert.equal(b.json.pins[0].pin, pin.pin); assert.equal(b.json.raioKm, 30);
   assert.ok(pin.pin !== "p1" && pin.pin.length === 10);
 });

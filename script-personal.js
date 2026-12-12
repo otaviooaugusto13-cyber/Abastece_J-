@@ -18,7 +18,8 @@ import "./presenca.js";                       // contador de usuários online (p
 import { ativarPush, desativarPush } from "./push.js";
 import { RAIO_KM_OFERTAS, LOCAL_MOVIMENTO_MIN_KM, ENEAGRAMA_TESTE_URL, ENEAGRAMA_TESTE_ORIGEM, WHATSAPP_SUPORTE, IDADE_MINIMA, MENOR_JANELA_INICIO, MENOR_JANELA_FIM, MENOR_SETORES_VEDADOS, NIVEIS, TURNOS_SEM_TAXA, MP_TAXAS_BPS, LIBERACAO_DIAS } from "./config.js";
 import { iniciarTaxas } from "./taxas.js";
-import { detalheFinanceiro, avisoMercadoPago } from "./oferta-financeiro.js";
+import { detalheFinanceiro, textoRecebimento } from "./oferta-financeiro.js";
+import { abrirAvaliacaoServico } from "./avaliacao-ui.js";
 import { pctBps, brl, reaisParaCentavos, TAXAS, esc, fmtData, fmtDataHora, hojeLocal, mascaraCPF, mascaraTelefone, cpfValido, soDigitos, estaPago, valorPromotor, validarNascimento, limitesNascimento, SETORES, CATEGORIAS, categoriaDoSetor, textoTermos, calcularDiaria } from "./core.js";
 import { CIDADES, RAIO_KM, definirRaioKm, acharCidade, rotuloCidade, distanciaKm, cidadeMaisProxima, cidadeDaVaga, pontoDaVaga, contarPorCidade, filtrarPorRaio, fmtKm, rumoRad, observarPosicao } from "./geo.js";
 import { AREAS, AREA, ENEAGRAMA, INSTINTOS, MAX_EXPERIENCIAS, asasDoTipo, codigoEneagrama, lerCodigoEneagrama, eneagramaValido, normalizarExperiencias, gerarPerfil, pontuarOferta, ranquearOfertas } from "./perfil-inteligente.js";
@@ -179,7 +180,7 @@ function pintarRep() {
     if (!rep || rep.banido) return;
     const n = rep.nivel;
     $("rep-home").innerHTML = `<div class="vidas-linha"><div>${chipNivel(n.id, n.nome)}<div class="vidas-txt" style="margin-top:6px">Taxa ${n.comissaoPct}% · <b>${rep.concluidos}</b> chamados</div></div><div style="text-align:right">${coracoes(rep.vidas, rep.vidasMax)}<div class="vidas-txt"><b>${rep.vidas}</b> de ${rep.vidasMax} vidas</div></div></div>`;
-    $("rep-corpo").innerHTML = cartaoNivel(rep) + `<div class="glass-card mt"><div class="vidas-linha"><h4>Suas vidas</h4>${coracoes(rep.vidas, rep.vidasMax)}</div><p class="muted small mt">Cada advertência apaga um coração e gera multa. Na ${rep.vidasMax}ª, a conta é bloqueada. Desistir ou faltar com menos de ${rep.regras.cancelamentoTardioHoras} h de antecedência conta como infração.</p><div class="mt">${listaInfracoes(rep.infracoes)}</div></div>`;
+    $("rep-corpo").innerHTML = cartaoNivel(rep) + `<div class="glass-card mt"><div class="vidas-linha"><h4>Sua prioridade</h4>${coracoes(rep.vidas, rep.vidasMax)}</div><p class="muted small mt">Cancelar ou faltar com menos de ${rep.regras.cancelamentoTardioHoras} h de antecedência reduz temporariamente a sua prioridade para novas oportunidades e pode gerar taxa administrativa de cancelamento tardio, conforme os Termos de Uso. Você pode contestar pelo suporte.</p><div class="mt">${listaInfracoes(rep.infracoes)}</div></div>`;
     $("menu-rep-sub").textContent = `${n.nome} · ${rep.vidas}/${rep.vidasMax} vidas`;
 }
 const carregarPrivado = async () => { try { priv = await consultar("perfil/privado"); } catch (e) { priv = {}; } };
@@ -258,7 +259,7 @@ function pintarPerfil() {
         { ok: true, t: "Cadastro criado" },
         { ok: !!priv.nascimento && !!priv.temCpf, t: "Dados pessoais (nascimento e CPF)", abrir: "sheet-perfil" },
         ...(priv.menor ? [{ ok: !!priv.autorizacaoResponsavel, t: "Autorização do responsável legal" }] : []),
-        { ok: !!priv.pix, t: "Cadastrar chave Pix (para sacar)", abrir: "sheet-pix" },
+        { ok: !!priv.recebimento, t: "Cadastrar dados de recebimento (Pix ou conta bancária)", abrir: "sheet-pix" },
         { ok: t.completo, t: t.total ? `Treinamento PRATICAMENTE (${t.concluidos}/${t.total})` : "Treinamento PRATICAMENTE", ir: "tab-treino" },
         { ok: catsOk().size > 0, t: "Habilitar-se em uma categoria (vídeo + avaliação)", ir: "tab-treino" },
         { ok: ativo(), t: ativo() ? "Cadastro aprovado" : "Aguardar aprovação da equipe" }
@@ -273,7 +274,7 @@ function pintarPerfil() {
     const lim = limitesNascimento(); $("d-nasc").min = lim.min; $("d-nasc").max = lim.max; $("d-nasc").value = priv.nascimento || ""; $("d-nasc").readOnly = true; $("d-nasc-dica").textContent = priv.nascimento ? "Para alterar, fale com o suporte." : "";
     $("d-tel").value = priv.telefone ? mascaraTelefone(priv.telefone) : ""; $("d-cidade").value = pub.cidade || ""; $("d-bio").value = pub.bio || "";
     pintarSelos();
-    $("x-atual").textContent = priv.pix ? `Chave atual: ${priv.pix.tipo} ${priv.pix.chaveMascarada}` : "Nenhuma chave cadastrada.";
+    $("x-atual").textContent = priv.recebimento ? `Atual: ${textoDestino(priv.recebimento)}` : "Nenhum dado de recebimento cadastrado.";
     if (pub.especialidade) { const o = SETORES.find((s) => s.label === pub.especialidade || s.v === pub.especialidade); if (o) $("pf-esp").value = o.v; }
     $("pf-ini").value = pub.disponibilidade?.inicio || "06:00"; $("pf-fim").value = pub.disponibilidade?.fim || "22:00";
     $("pf-min").value = pub.valorMin ? (pub.valorMin / 100).toFixed(2).replace(".", ",") : "";
@@ -455,22 +456,13 @@ function abrirDetalhe(id) {
     $("of-titulo").textContent = x.loja;
     $("of-corpo").innerHTML = `<div class="row between"><div class="muted small">📍 ${esc(cid || "Localização não informada")}${Number.isFinite(d) ? ` · ${fmtKm(d)} de você` : ""}</div>${m.score != null ? `<span class="badge ${m.nivel === "alto" ? "green" : m.nivel === "medio" ? "" : "blue"}">${m.score}% de match</span>` : ""}</div>
         ${radarSVG(x)}
-        <div class="of-info"><div><small>Data</small><strong>${fmtData(x.data)}</strong></div><div><small>Horário</small><strong>${esc(x.entrada)}–${esc(x.saida)}</strong></div><div><small>Setor</small><strong>${esc(x.foco)}</strong></div><div><small>Você recebe (a partir de)</small><strong style="color:var(--green)">${brl(valorOferta(x))}</strong></div></div>
+        <div class="of-info"><div><small>Data</small><strong>${fmtData(x.data)}</strong></div><div><small>Horário</small><strong>${esc(x.entrada)}–${esc(x.saida)}</strong></div><div><small>Setor</small><strong>${esc(x.foco)}</strong></div><div><small>Receba até</small><strong style="color:var(--green)">${brl(valorOferta(x))}</strong></div></div>
         <div class="card flat mb"><h4 class="highlight mb">Por que combina com você</h4>${barra("Proximidade", m.partes.dist)}${barra("Experiência", m.partes.exp)}${barra("Perfil (Eneagrama)", m.partes.enea)}
         ${m.razoes.length ? `<div class="razoes">${m.razoes.map((r) => `<span>${esc(r)}</span>`).join("")}</div>` : '<p class="muted small">Complete sua experiência e seu perfil para ver os motivos.</p>'}
         ${m.conhecidos < 3 ? '<button class="btn btn-ghost btn-sm mt" data-fechar="sheet-oferta" data-abrir="sheet-perfil">Completar perfil</button>' : ""}</div>
-        ${detalheFinanceiro({ nivelId: rep?.nivel?.id || "bronze", semTaxa: semTaxaAgora(), bonusCentavos: x.bonusCentavos || 0, valorCentavos: x.valorCentavos, liberacaoDias: carteiraDados?.liberacaoDias, restantesSemTaxa: rep?.turnosSemTaxa?.restantes || 0 })}
-        ${avisoMercadoPago(pub.mpVinculo).html}
+        ${detalheFinanceiro({ nivelId: rep?.nivel?.id || "bronze", semTaxa: semTaxaAgora(), bonusCentavos: x.bonusCentavos || 0, valorCentavos: x.valorCentavos, restantesSemTaxa: rep?.turnosSemTaxa?.restantes || 0, pagamentoStatus: x.pagamentoStatus || "pending", pagamentoMetodo: x.pagamentoMetodo || null, valorPromotorCentavos: x.pagamentoStatus === "paid" ? x.valorPromotorCentavos : null, taxaMpCentavos: x.taxaMpCentavos, comissaoCentavos: x.comissaoCentavos })}
         ${(() => { const cat = categoriaDoSetor(x.foco); return catsOk().has(cat) ? `<button class="btn btn-primary" data-aceitar="${esc(x.id)}">Aceitar turno</button>` : `<div class="trava"><span aria-hidden="true">🔒</span><span>Exige habilitação em ${esc(CATEGORIAS[cat]?.titulo || x.foco)}</span></div><button class="btn btn-primary mt" data-fechar="sheet-oferta" data-hab-iniciar="${esc(cat || "")}">Habilitar-me agora</button>`; })()}`;
     abrir("sheet-oferta");
-}
-
-/** Inicia o vínculo OAuth do Mercado Pago (renovação a cada 6 meses). Se o servidor ainda não oferece a rota, avisa sem quebrar nada: o saldo segue na carteira e o saque é por Pix. */
-async function vincularMercadoPago(b) {
-    b.disabled = true;
-    try { const r = await chamarFuncao("mp/oauth/iniciar", {}); if (r?.url && /^https:\/\/[^/]*mercadopago\.[a-z.]+\//i.test(r.url)) { location.href = r.url; return; } erro("Não foi possível iniciar o vínculo agora. Tente de novo."); }
-    catch (e) { console.warn(e); erro(e?.status === 404 || e?.code === "rota-inexistente" ? "O vínculo automático com o Mercado Pago ainda não está disponível. Seus ganhos continuam na carteira e você saca por Pix." : "Não foi possível iniciar o vínculo agora. Tente de novo."); }
-    finally { b.disabled = false; }
 }
 
 async function aceitar(id, b) {
@@ -492,16 +484,20 @@ function cartaoTurno(t) {
     const st = t.status, pago = estaPago(t), cancel = st === "cancelada";
     const acoes = [];
     const exec = t.exigeExecucao !== false && t.exigeExecucao !== undefined, fase = t.fase || "";
-    if (st === "aceita" && exec && !fase) acoes.push(`<button class="btn btn-primary btn-sm" data-checkin="${t.id}">📍 Check-in</button>`, `<button class="btn btn-danger btn-sm" data-desistir="${t.id}">Desistir</button>`);
+    const custodia = t.escrow === true, quitado = !custodia || t.pagamentoStatus === "paid" || ["pix", "credit_card"].includes(t.pagamentoMetodo);
+    const aguardaAprov = custodia && fase === "executada" && t.statusServico === "awaiting_manager_approval" && !pago;
+    if (st === "aceita" && exec && !fase) acoes.push(quitado ? `<button class="btn btn-primary btn-sm" data-checkin="${t.id}">📍 Check-in</button>` : "", `<button class="btn btn-danger btn-sm" data-desistir="${t.id}">Desistir</button>`);
     else if (st === "aceita" && fase === "em_andamento") acoes.push(`<button class="btn btn-primary btn-sm" data-checkout="${t.id}">📸 Finalizar (foto)</button>`, `<button class="btn btn-ghost btn-sm" data-faltaloja="${t.id}">Loja ausente?</button>`);
-    else if (st === "aceita") acoes.push(`<button class="btn btn-primary btn-sm" data-qr="${t.id}">💳 Cobrar (QR)</button>`, ...(exec ? [] : [`<button class="btn btn-danger btn-sm" data-desistir="${t.id}">Desistir</button>`]));
-    const pill = fase === "em_andamento" ? '<span class="fase-pill andamento">Em andamento</span>' : fase === "executada" && !pago ? '<span class="fase-pill executada">Executado ✓</span>' : "";
-    if (!cancel) acoes.push(`<button class="btn btn-ghost btn-sm" data-chat="${t.id}">💬 Chat</button>`);
-    const rot = cancel ? ["Cancelado", "red"] : pago ? ["Recebido", "green"] : ["Aguardando pagamento", "blue"];
+    else if (st === "aceita" && !custodia) acoes.push(`<button class="btn btn-primary btn-sm" data-qr="${t.id}">💳 Cobrar (QR)</button>`, ...(exec ? [] : [`<button class="btn btn-danger btn-sm" data-desistir="${t.id}">Desistir</button>`]));
+    if (pago && custodia && !t.avaliacaoPromotor) acoes.push(`<button class="btn btn-ghost btn-sm" data-avaliar-loja="${t.id}">⭐ Avaliar loja</button>`);
+    const pill = fase === "em_andamento" ? '<span class="fase-pill andamento">Em andamento</span>' : aguardaAprov ? '<span class="fase-pill executada">Aguardando aprovação do gerente</span>' : fase === "executada" && !pago ? '<span class="fase-pill executada">Executado ✓</span>' : "";
+    const aviso = custodia && !cancel && st === "aceita" && !fase ? `<p class="muted small" style="margin:8px 0 0">${quitado ? "Pagamento confirmado e em custódia na plataforma. O check-in está liberado." : "Aguardando o pagamento do estabelecimento. O check-in libera assim que ele for confirmado."}</p>` : "";
+    const rot = cancel ? ["Cancelado", "red"] : pago ? ["Repasse aprovado", "green"] : aguardaAprov ? ["Aguardando aprovação", "blue"] : quitado && custodia ? ["Pago · em custódia", "blue"] : ["Aguardando pagamento", "blue"];
+    const valorTxt = pago ? `<small class="muted">Repasse líquido</small> ${brl(meu(t))}` : custodia && !(t.pagamentoStatus === "paid") ? `<small class="muted">até</small> ${brl(meu(t))}` : brl(meu(t));
     return `<article class="card pedido ${cancel ? "cancelada" : ""}"><div class="topo"><div class="grow"><h4>${esc(t.loja)}</h4><div class="meta">${t.tipo === "ruptura" ? "⚡ " : ""}${fmtData(t.data)} · ${esc(t.entrada)}–${esc(t.saida)} · ${esc(t.foco)}</div>${pill}</div>
-        <div class="center"><div class="valor">${brl(meu(t))}</div><span class="badge ${rot[1]}" style="margin-top:4px">${rot[0]}</span></div></div>
+        <div class="center"><div class="valor">${valorTxt}</div><span class="badge ${rot[1]}" style="margin-top:4px">${rot[0]}</span></div></div>
         ${fase === "executada" ? `<div class="row" style="gap:10px;margin-top:10px"><button class="btn btn-ghost btn-sm" data-foto="${t.id}" data-legenda="${esc(t.loja)}">🖼 Ver foto enviada</button>${t.auditoriaLoja ? `<span class="badge ${t.auditoriaLoja.resultado === "aprovada" ? "green" : "red"}">Loja: ${t.auditoriaLoja.resultado}</span>` : ""}</div>` : ""}
-        ${acoes.length ? `<div class="acoes">${acoes.join("")}</div>` : ""}</article>`;
+        ${aviso}${acoes.filter(Boolean).length ? `<div class="acoes">${acoes.filter(Boolean).join("")}</div>` : ""}</article>`;
 }
 function renderProximos() {
     const l = turnos.filter((t) => t.status === "aceita" && t.data >= hojeLocal()).slice(0, 4);
@@ -544,7 +540,6 @@ function renderCarteira() {
     $("c-receber").textContent = $("i-receber").textContent = brl(aceitos.reduce((a, t) => a + meu(t), 0));
     $("i-recebido").textContent = brl(pagos.reduce((a, t) => a + meu(t), 0));
     $("c-carencia").textContent = `Cada pagamento fica ${d.liberacaoDias} dia(s) em carência antes de ficar disponível para saque.`;
-    $("aviso-mp").innerHTML = avisoMercadoPago(pub.mpVinculo).html;
     $("btn-sacar").disabled = d.disponivelCentavos < (d.saqueMinimoCentavos || 1);
     const ico = { credito_diaria: "💸", liberacao: "🔓", saque: "🏦", saque_devolvido: "↩️", estorno: "⚠️" };
     $("c-extrato").innerHTML = (d.extrato || []).length ? d.extrato.map((l) => { const net = l.dPendente + l.dDisponivel, v = net || Math.abs(l.dDisponivel);
@@ -565,8 +560,8 @@ async function comReautenticacao(fn) {
 }
 $("btn-sacar").addEventListener("click", () => {
     const d = carteiraDados; if (!d) return;
-    if (!priv.pix) { toast("Cadastre sua chave Pix primeiro."); return abrir("sheet-pix"); }
-    $("sq-info").textContent = `Disponível: ${brl(d.disponivelCentavos)} · mínimo ${brl(d.saqueMinimoCentavos)} · Pix: ${priv.pix.tipo} ${priv.pix.chaveMascarada}`;
+    if (!priv.recebimento) { toast("Cadastre seus dados de recebimento primeiro."); return abrir("sheet-pix"); }
+    $("sq-info").textContent = `Disponível: ${brl(d.disponivelCentavos)} · mínimo ${brl(d.saqueMinimoCentavos)} · Destino: ${textoDestino(priv.recebimento)}`;
     $("sq-valor").value = ""; $("e-sq-valor").textContent = ""; abrir("sheet-saque");
 });
 $("sq-tudo").addEventListener("click", () => { $("sq-valor").value = ((carteiraDados?.disponivelCentavos || 0) / 100).toFixed(2).replace(".", ","); });
@@ -892,11 +887,28 @@ $("btn-salvar-perfil").addEventListener("click", async () => {
     if (tel && tel !== soDigitos(priv.telefone || "")) { try { await chamarFuncao("perfil/promotor/privado", { telefone: tel }, "PUT"); await carregarPrivado(); } catch (e) { return erro(e.message || "Não foi possível salvar o telefone."); } }
     fechar("sheet-perfil"); pintarPerfil();
 });
+/** "Pix CPF ***.123" ou "Nubank · ag. 0001 · conta ••••67-8". */
+const textoDestino = (r) => r.forma === "conta" ? `${r.banco} · ag. ${r.agencia} · conta ${r.conta}` : `Pix ${r.tipo} ${r.chaveMascarada}`;
+const alternarForma = () => { const conta = $("x-forma").value === "conta"; $("x-bloco-pix").hidden = conta; $("x-bloco-conta").hidden = !conta; $("x-bloco-titular-pix").hidden = conta || $("x-tipo").value === "CPF"; };
+$("x-forma").addEventListener("change", alternarForma); $("x-tipo").addEventListener("change", alternarForma);
+[$("x-titular-pix"), $("x-titular-conta")].forEach((i) => i.addEventListener("input", () => { i.value = mascaraCPF(i.value); }));
+(async () => { try { const r = await consultar("recebimento/bancos"); $("x-banco").innerHTML = '<option value="">Escolha o banco…</option>' + r.bancos.map((b) => `<option value="${esc(b.codigo)}">${esc(b.nome)} (${esc(b.codigo)})</option>`).join("") + '<option value="outro">Outro banco (informar o código)</option>'; } catch { $("x-banco").innerHTML = '<option value="outro">Informar o código do banco</option>'; } })();
+$("x-banco").addEventListener("change", () => { if ($("x-banco").value === "outro") { const c = soDigitos(prompt("Digite o código de 3 dígitos do seu banco (ex.: 332):") || ""); if (/^\d{3}$/.test(c)) { const o = new Option(`Banco ${c}`, c, true, true); $("x-banco").add(o); } else $("x-banco").value = ""; } });
 $("btn-salvar-pix").addEventListener("click", async () => {
-    const chave = $("x-chave").value.trim(), tipo = $("x-tipo").value; if (!chave) return erro("Informe a chave Pix.");
-    const b = $("btn-salvar-pix"); b.disabled = true;
-    try { await comReautenticacao(() => chamarFuncao("perfil/promotor/pix", { tipo, chave }, "PUT")); ok("Chave Pix salva ✓ (saques ficam bloqueados por 24 h por segurança)"); $("x-chave").value = ""; fechar("sheet-pix"); await carregarPrivado(); pintarPerfil(); }
-    catch (e) { erro(e.message || "Não foi possível salvar a chave Pix."); }
+    const forma = $("x-forma").value, b = $("btn-salvar-pix");
+    let corpo;
+    if (forma === "conta") {
+        corpo = { forma, banco: $("x-banco").value, agencia: soDigitos($("x-agencia").value), conta: soDigitos($("x-conta").value), digito: $("x-digito").value.trim(), tipoConta: $("x-tipo-conta").value, titularCpf: soDigitos($("x-titular-conta").value) };
+        if (!corpo.banco || !corpo.agencia || !corpo.conta || !corpo.digito) return erro("Preencha banco, agência, conta e dígito.");
+        if (!cpfValido(corpo.titularCpf)) return erro("Informe o CPF do titular da conta (o mesmo do seu cadastro).");
+    } else {
+        corpo = { forma, tipo: $("x-tipo").value, chave: $("x-chave").value.trim(), titularCpf: soDigitos($("x-titular-pix").value) };
+        if (!corpo.chave) return erro("Informe a chave Pix.");
+        if (corpo.tipo !== "CPF" && !cpfValido(corpo.titularCpf)) return erro("Informe o CPF do titular da chave (o mesmo do seu cadastro).");
+    }
+    b.disabled = true;
+    try { await comReautenticacao(() => chamarFuncao("perfil/promotor/recebimento", corpo, "PUT")); ok("Dados de recebimento salvos ✓ (saques ficam bloqueados por 24 h por segurança)"); ["x-chave", "x-agencia", "x-conta", "x-digito", "x-titular-pix", "x-titular-conta"].forEach((id) => { $(id).value = ""; }); fechar("sheet-pix"); await carregarPrivado(); pintarPerfil(); }
+    catch (e) { erro(e.message || "Não foi possível salvar os dados de recebimento."); }
     finally { b.disabled = false; }
 });
 $("btn-salvar-prefs").addEventListener("click", async () => {
@@ -1030,13 +1042,17 @@ function renderCursos() {
 document.addEventListener("click", async (e) => {
     const g = (a) => e.target.closest(`[${a}]`);
     let el;
-    if ((el = g("data-mp-vincular"))) return vincularMercadoPago(el);
     if ((el = g("data-aceitar"))) aceitar(el.dataset.aceitar, el);
     else if ((el = g("data-qr"))) { const t = turnos.find((x) => x.id === el.dataset.qr); if (t) abrirQR(t); }
     else if ((el = g("data-chat"))) { const t = turnos.find((x) => x.id === el.dataset.chat); if (t) abrirChat(t); }
     else if ((el = g("data-desistir"))) {
-        const t = turnos.find((x) => x.id === el.dataset.desistir); if (!t || !confirm(`Desistir do turno em ${t.loja}? Ele volta para a fila de ofertas.${tardio(t) ? `\n\n⚠️ Faltam menos de ${rep?.regras?.cancelamentoTardioHoras || 12} h para o início: você receberá uma ADVERTÊNCIA (perde 1 vida) e uma multa.` : ""}`)) return;
-        try { const r = await chamarFuncao("desistirTurno", { solicitacaoId: t.id }); ok("Você saiu do turno. Ele voltou para a fila."); if (r.infracao) { await carregarRep(); if (!rep.banido) animarPerdaVida(r.infracao); } } catch (err) { erro(err.code === "servico-em-andamento" ? "Você já fez check-in. Finalize o serviço ou reporte a loja." : "Não foi possível desistir agora."); }
+        const t = turnos.find((x) => x.id === el.dataset.desistir); if (!t) return;
+        const paga = t.escrow === true && t.pagamentoStatus === "paid";
+        if (!confirm(`Desistir do turno em ${t.loja}?${paga ? "\n\nO pagamento do estabelecimento será devolvido integralmente e você ficará 24 horas sem poder aceitar novas oportunidades (perda temporária de prioridade)." : " Ele volta para a fila de ofertas."}${tardio(t) ? `\n\nFaltam menos de ${rep?.regras?.cancelamentoTardioHoras || 12} h para o início: o cancelamento tardio pode gerar taxa administrativa e reduzir sua prioridade, conforme os Termos de Uso.` : ""}`)) return;
+        try { const r = await chamarFuncao("desistirTurno", { solicitacaoId: t.id }); ok(r.perdeuPrioridadeHoras ? `Você saiu do turno. Prioridade reduzida por ${r.perdeuPrioridadeHoras} h.` : "Você saiu do turno. Ele voltou para a fila."); if (r.infracao) { await carregarRep(); if (!rep.banido) animarPerdaVida(r.infracao); } } catch (err) { erro(err.code === "servico-em-andamento" ? "Você já fez check-in. Finalize o serviço ou reporte o estabelecimento." : "Não foi possível desistir agora."); }
+    }
+    else if ((el = g("data-avaliar-loja"))) {
+        const t = turnos.find((x) => x.id === el.dataset.avaliarLoja); if (t) abrirAvaliacaoServico({ pedidoId: t.id, titulo: "Avaliar o estabelecimento", sobre: t.loja, aoEnviar: () => { t.avaliacaoPromotor = { status: "pending_moderation" }; renderProximos(); renderAgenda(); } });
     }
     if ((el = g("data-checkin"))) { const t = turnos.find((x) => x.id === el.dataset.checkin); if (t) abrirCheckin(t); }
     if ((el = g("data-checkout"))) { const t = turnos.find((x) => x.id === el.dataset.checkout); if (t) abrirCheckout(t); }

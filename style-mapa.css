@@ -23,3 +23,12 @@
 /* motivo de o mapa estar em modo reserva/indisponível (visível, não só no console) */
 .mp-diag { flex-basis: 100%; color: var(--text-dim, #b8b8c4); line-height: 1.3; }
 .mp-diag[hidden] { display: none; }
+
+/* Pin "gota" do prestador (pin-promotor.js): ponta para baixo, foto de perfil dentro, borda = status (verde online / âmbar sinal atrasado) */
+.mp-pin-gota{background:none;border:0}
+.pp-pin{width:40px;height:50px;position:relative;filter:drop-shadow(0 3px 4px rgba(0,0,0,.55));transition:transform .9s linear;cursor:default}
+.pp-gota{position:absolute;width:34px;height:34px;left:3px;top:9px;background:var(--pp-cor,#3DDC97);border-radius:50% 50% 50% 0;transform:rotate(-45deg);display:flex;align-items:center;justify-content:center}
+.pp-miolo{width:28px;height:28px;border-radius:50%;background:#1d1d1d;overflow:hidden;transform:rotate(45deg);position:relative;display:flex;align-items:center;justify-content:center}
+.pp-ini{color:#fff;font:700 12px/1 Arial,sans-serif}
+.pp-foto{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#1d1d1d}
+@media (prefers-reduced-motion:reduce){.pp-pin{transition:none}}

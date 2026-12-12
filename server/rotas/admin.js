@@ -271,8 +271,10 @@ module.exports = (app, x) => {
     const status = V.opcao(req.query.status || "solicitado", ["solicitado", "pago", "rejeitado"], "status");
     const s = await db.collection("saques").where("status", "==", status).limit(200).get();
     const lista = s.docs.map((d) => ({ id: d.id, ...d.data() })).map((q) => {
-      const pix = q.status === "solicitado" ? tentar(() => Cripto.decifrar(q.pixEnc, cx("pix", q.uid))) : null;   // chave Pix só aparece para quem vai pagar
-      return { id: q.id, uid: q.uid, valorCentavos: q.valorCentavos, status: q.status, em: iso(q.criadoEm), pagoEm: iso(q.pagoEm), comprovante: q.comprovante || "", pix: pix ? { tipo: pix.tipo, chave: pix.chave } : null };
+      const pix = q.status === "solicitado" ? tentar(() => Cripto.decifrar(q.pixEnc, cx("pix", q.uid))) : null;   // chave Pix/conta só aparece para quem vai pagar
+      return { id: q.id, uid: q.uid, valorCentavos: q.valorCentavos, status: q.status, em: iso(q.criadoEm), pagoEm: iso(q.pagoEm), comprovante: q.comprovante || "", pix: pix ? { tipo: pix.tipo, chave: pix.chave } : null,
+        destino: pix ? (pix.forma === "conta" ? { forma: "conta", banco: `${pix.bancoNome || ""} (${pix.banco})`, agencia: pix.agencia, conta: `${pix.conta}-${pix.digito}`, tipoConta: pix.tipoConta, titularCpf: pix.titularCpf } : { forma: "pix", tipo: pix.tipo, chave: pix.chave }) : null,
+        origem: q.origem || "saque", pedidoId: q.pedidoId || null, envioAutomatico: q.envioAutomatico ? { status: q.envioAutomatico.status, motivo: q.envioAutomatico.motivo || "" } : null };
     });
     if (status === "solicitado") await auth.auditar(req, "admin.saques.listar_com_pix", "", { qtd: lista.length });
     res.json(lista);
@@ -300,7 +302,9 @@ module.exports = (app, x) => {
   // Agendador externo (Render Cron): POST com o cabeçalho x-cron-secret
   app.post("/interno/liberar", limitar({ janelaMs: 60_000, max: 10, nome: "cron" }), envelope(async (req, res) => {
     if (!CRON_SECRET || !Cripto.igualSeguro(req.get("x-cron-secret") || "", CRON_SECRET)) throw new Falha(401, "não autorizado", "nao-autenticado");
-    res.json(await carteira.liberarVencidos({ limite: 500 }));
+    const liberados = await carteira.liberarVencidos({ limite: 500 });
+    const autoAprovados = await x.autoAprovar?.().catch((e) => ({ erro: e.message })), repasses = await x.repasse?.atualizarPendentes().catch((e) => ({ erro: e.message }));   // custódia: aprovação automática após o prazo + fechamento dos repasses enviados
+    res.json({ ...liberados, autoAprovados, repasses });
   }));
   app.get("/admin/auditoria", ...ADM, envelope(async (req, res) => {
     const s = await db.collection("auditoria").orderBy("em", "desc").limit(Math.min(Number(req.query.limite) || 100, 300)).get();

@@ -16,6 +16,7 @@ import { ativarPush, desativarPush } from "./push.js";
 import { configPagamento, carregarConfigPagamento } from "./pagamento-config.js";
 import { iniciarTaxas, carregarTaxas } from "./taxas.js";
 import { ligarCamposLoja, exigirCamposLoja, pedirDadosLoja, dadosLojaSalvos, limparDadosLoja } from "./cadastro-loja.js";
+import { abrirAvaliacaoServico } from "./avaliacao-ui.js";
 import { brl, calcularDiaria, calcularTurno, visaoLoja, validarTurno, validarOferta, limitesOferta, minutosEntre, esc, TAXAS, fmtData, fmtDataHora, hojeLocal, mascaraDoc, mascaraTelefone, docValido, soDigitos, estaPago, valorCentavos, SETORES, textoTermos } from "./core.js";
 import { iniciar as iniciarJogo, pintarReputacao, abrirLocal, abrirRuptura, abrirAuditoria, temLocal, carregarMarcas } from "./loja-jogo.js";
 import { telaBanido, esconderBanido, animarPerdaVida } from "./gamificacao-ui.js";
@@ -32,7 +33,7 @@ let rep = null, repTimer = null;
 let usuario = null, perfil = {}, pedidos = [], promotores = [], cartaoLoja = null, ehTeste = false;
 const fin = new Map();   // valores que a LOJA enxerga (valor + taxa fixa + total), por pedido
 let filtro = "ativos", setorSel = SETORES[0].v, preferido = "", dataCal = new Date(), diaSel = "";
-let pedidosUn = null, promUn = null, cartaoUn = null, finUn = null, chatUn = null, chatPedido = null, avPedido = null, avEstrelas = 0, primeira = true;
+let pedidosUn = null, promUn = null, cartaoUn = null, finUn = null, chatUn = null, chatPedido = null, primeira = true;
 const statusAnt = new Map();
 const baseSite = () => location.origin + location.pathname.replace(/[^/]*$/, "");
 
@@ -345,19 +346,23 @@ function renderHome() {
     el.innerHTML = `<div class="lbl">Próximo turno</div><div class="row between"><div><h4>${esc(prox.loja)}</h4><div class="muted small">${fmtData(prox.data)} · ${esc(prox.horario || "")} · ${esc(prox.foco)}</div></div>${selo(prox)}</div>
         <div class="muted small mt">${prox.status === "aceita" ? `👷 ${esc(prox.promotorNome || "Promotor")} confirmado.` : "Aguardando um promotor aceitar."}</div>`;
 }
-const selo = (p) => { if (p.status === "aceita" && p.exigeExecucao && p.fase !== "executada") return `<span class="badge blue">${p.fase === "em_andamento" ? "Em andamento" : "Aceito"}</span>`;
-     const [t, c] = p.status === "cancelada" ? ["Cancelado", "red"] : estaPago(p) ? ["Pago ✓", "green"] : p.status === "aceita" ? ["Aceito · pagar", "blue"] : ["Aguardando promotor", ""]; return `<span class="badge ${c}">${t}</span>`; };
+const emCustodia = (p) => p.escrow === true;
+const aguardaAprovacao = (p) => emCustodia(p) && p.statusServico === "awaiting_manager_approval" && p.fase === "executada" && !estaPago(p);
+const aguardaPagamento = (p) => p.status === "aceita" && (emCustodia(p) ? p.pagamentoStatus !== "paid" : (!p.exigeExecucao || p.fase === "executada"));
+const selo = (p) => { if (aguardaAprovacao(p)) return '<span class="badge blue">Aguardando sua aprovação</span>'; if (emCustodia(p) && p.status === "aceita") return `<span class="badge ${p.pagamentoStatus === "paid" ? "blue" : ""}">${p.pagamentoStatus !== "paid" ? "Aceito · pagar" : p.fase === "em_andamento" ? "Em andamento" : "Pago · em custódia"}</span>`; if (p.status === "aceita" && p.exigeExecucao && p.fase !== "executada") return `<span class="badge blue">${p.fase === "em_andamento" ? "Em andamento" : "Aceito"}</span>`;
+     const [t, c] = p.status === "cancelada" ? ["Cancelado", "red"] : estaPago(p) ? ["Concluído ✓", "green"] : p.status === "aceita" ? ["Aceito · pagar", "blue"] : ["Aguardando prestador", ""]; return `<span class="badge ${c}">${t}</span>`; };
 function linhaTempo(p) {
-    const idx = estaPago(p) ? 2 : p.status === "aceita" ? 1 : 0, nomes = ["Pedido", "Aceito", "Pago"];
+    const idx = estaPago(p) ? 2 : p.status === "aceita" ? 1 : 0, nomes = ["Pedido", "Aceito", "Concluído"];
     return `<div class="timeline">${nomes.map((n, i) => `<div class="passo ${i < idx || (idx === 2 && i === 2) ? "ok" : i === idx ? "on" : ""}"><div class="bola"></div>${n}</div>${i < 2 ? `<div class="fio ${i < idx ? "on" : ""}"></div>` : ""}`).join("")}</div>`;
 }
 function cartao(p) {
     const s = sp(p), pago = estaPago(p), cancel = p.status === "cancelada", acoes = [];
-    const exec = p.exigeExecucao === true, fase = p.fase || "", pillF = fase === "em_andamento" ? '<span class="fase-pill andamento">Em andamento no local</span>' : fase === "executada" && !pago ? '<span class="fase-pill executada">Executado ✓</span>' : "";
-    if (p.status === "aceita" && (!exec || fase === "executada")) acoes.push(`<a class="btn btn-primary btn-sm" href="pagar.html?id=${encodeURIComponent(p.id)}">💳 Pagar agora</a>`);
+    const exec = p.exigeExecucao === true, fase = p.fase || "", pillF = aguardaAprovacao(p) ? '<span class="fase-pill executada">Serviço finalizado · aguarda sua aprovação</span>' : fase === "em_andamento" ? '<span class="fase-pill andamento">Em andamento no local</span>' : fase === "executada" && !pago ? '<span class="fase-pill executada">Executado ✓</span>' : "";
+    if (aguardaPagamento(p)) acoes.push(`<a class="btn btn-primary btn-sm" href="pagar.html?id=${encodeURIComponent(p.id)}">💳 Pagar (Pix ou cartão)</a>`);
+    if (aguardaAprovacao(p)) acoes.push(`<button class="btn btn-primary btn-sm" data-aprovar="${p.id}">✅ Aprovar serviço</button>`);
     if (fase === "executada") acoes.push(`<button class="btn btn-ghost btn-sm" data-foto="${p.id}">🖼 ${p.auditoriaLoja ? "Ver foto" : "Ver foto e auditar"}</button>`);
     if (pago && p.notaId) acoes.push(`<a class="btn btn-primary btn-sm" href="nota.html?id=${encodeURIComponent(p.notaId)}">🧾 Ver nota</a>`);
-    if (p.status === "paga" && !p.avaliacao) acoes.push(`<button class="btn btn-ghost btn-sm" data-avaliar="${p.id}">⭐ Avaliar</button>`);
+    if (estaPago(p) && !p.avaliacao) acoes.push(`<button class="btn btn-ghost btn-sm" data-avaliar="${p.id}">⭐ Avaliar</button>`);
     if (p.promotorUid && !cancel) acoes.push(`<button class="btn btn-ghost btn-sm" data-chat="${p.id}">💬 Chat</button>`);
     if (pago || cancel) acoes.push(`<button class="btn btn-ghost btn-sm" data-repetir="${p.id}">🔁 Repetir</button>`);
     if ((p.status === "aberta" || p.status === "aceita") && !fase) acoes.push(`<button class="btn btn-danger btn-sm" data-cancelar="${p.id}">Cancelar</button>`);
@@ -447,16 +452,6 @@ $("chat-form").addEventListener("submit", async (e) => {
 // ============================================================
 // AVALIAÇÃO
 // ============================================================
-function pintarEstrelas() { $("av-stars").innerHTML = [1, 2, 3, 4, 5].map((n) => `<button type="button" class="${n <= avEstrelas ? "on" : ""}" data-e="${n}" role="radio" aria-checked="${n === avEstrelas}" aria-label="${n} estrela${n > 1 ? "s" : ""}">★</button>`).join(""); }
-function abrirAvaliacao(p) { avPedido = p; avEstrelas = 0; $("av-texto").value = ""; $("av-sub").textContent = `Como foi o serviço com ${p.promotorNome || "o promotor"}?`; pintarEstrelas(); abrir("sheet-avaliar"); }
-$("av-stars").addEventListener("click", (e) => { const b = e.target.closest("[data-e]"); if (b) { avEstrelas = Number(b.dataset.e); pintarEstrelas(); } });
-$("btn-enviar-av").addEventListener("click", async () => {
-    if (!avEstrelas) return erro("Escolha de 1 a 5 estrelas.");
-    const b = $("btn-enviar-av"); b.disabled = true;
-    try { await chamarFuncao("avaliarServico", { solicitacaoId: avPedido.id, estrelas: avEstrelas, comentario: $("av-texto").value.trim() }); ok("Obrigado pela avaliação!"); fechar("sheet-avaliar"); }
-    catch (err) { console.error(err); erro("Não foi possível enviar a avaliação."); }
-    finally { b.disabled = false; }
-});
 
 // ============================================================
 // MENU: dados da empresa, preferências, indicação, notificações
@@ -601,16 +596,23 @@ document.addEventListener("click", async (e) => {
     else if ((el = g("data-ir"))) irPara(el.dataset.ir);
     else if ((el = g("data-chamar"))) definirPreferido(el.dataset.chamar, el.dataset.nome);
     else if ((el = g("data-chat"))) { const p = achar(el.dataset.chat); if (p) abrirChat(p); }
-    else if ((el = g("data-avaliar"))) { const p = achar(el.dataset.avaliar); if (p) abrirAvaliacao(p); }
+    else if ((el = g("data-avaliar"))) { const p = achar(el.dataset.avaliar); if (p) abrirAvaliacaoServico({ pedidoId: p.id, titulo: "Avaliar o prestador", sobre: p.promotorNome || "o prestador" }); }
+    else if ((el = g("data-aprovar"))) {
+        const p = achar(el.dataset.aprovar); if (!p) return;
+        if (!confirm(`Aprovar o serviço em ${p.loja}? Ao aprovar, o valor que está em custódia é repassado ao prestador. Confira a foto da gôndola antes (botão "Ver foto e auditar").`)) return;
+        el.disabled = true;
+        try { await chamarFuncao("aprovarServico", { solicitacaoId: p.id }); ok("Serviço aprovado! O repasse ao prestador foi liberado."); }
+        catch (err) { console.error(err); erro(err.message || "Não foi possível aprovar agora."); el.disabled = false; }
+    }
     else if ((el = g("data-repetir"))) { const p = achar(el.dataset.repetir); if (p) repetir(p); }
     else if ((el = g("data-cancelar"))) {
         const p = achar(el.dataset.cancelar); if (!p) return;
         const [hh, mm] = (p.entrada || "00:00").split(":").map(Number), faltaMs = new Date(`${p.data}T00:00:00-03:00`).getTime() + (hh * 60 + mm) * 60_000 - Date.now(), limiteH = rep?.regras?.cancelamentoTardioHoras || 12;
-        const aviso = p.status === "aceita" && faltaMs < limiteH * 3_600_000 ? `\n\n⚠️ Faltam menos de ${limiteH} h para o início: o cancelamento gera ADVERTÊNCIA (perde 1 vida) e multa.` : "";
-        if (!confirm((p.status === "aceita" ? `Cancelar o pedido em ${p.loja}? O promotor que já aceitou será avisado.` : `Cancelar o pedido em ${p.loja}?`) + aviso)) return;
+        const aviso = p.status === "aceita" && faltaMs < limiteH * 3_600_000 ? `\n\n⚠️ Faltam menos de ${limiteH} h para o início: o cancelamento tardio pode reter a taxa de deslocamento do prestador e uma taxa operacional da plataforma, conforme os Termos de Uso; o restante é devolvido a você.` : "";
+        if (!confirm((p.status === "aceita" ? `Cancelar o pedido em ${p.loja}? O prestador que já aceitou será avisado.${p.pagamentoStatus === "paid" ? " O pagamento em custódia será estornado ao meio de pagamento usado." : ""}` : `Cancelar o pedido em ${p.loja}?`) + aviso)) return;
         el.disabled = true;
         try { const r = await chamarFuncao("cancelarPedido", { solicitacaoId: p.id }); ok("Pedido cancelado."); if (r.infracao) { await carregarRep(); if (!rep.banido) animarPerdaVida(r.infracao); } }
-        catch (err) { console.error(err); erro(err.code === "servico-em-andamento" ? "O promotor já está no local. Não é possível cancelar." : "Não foi possível cancelar. Se já foi pago, fale com o suporte."); el.disabled = false; }
+        catch (err) { console.error(err); erro(err.code === "servico-em-andamento" ? "O prestador já está no local. Não é possível cancelar." : "Não foi possível cancelar. Se já foi pago, fale com o suporte."); el.disabled = false; }
     }
     else if ((el = g("data-foto"))) { const p = achar(el.dataset.foto); if (p) abrirAuditoria(p); }
     else if (g("btn-relampago") || e.target.closest("#btn-relampago")) abrirRuptura();

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <title>Abastece Já — reposição sob demanda para o varejo</title>
-    <meta name="description" content="Reposição sob demanda para o varejo: a loja pede, o promotor aceita, o pagamento é dividido automaticamente e a nota sai na hora.">
+    <meta name="description" content="Reposição sob demanda para o varejo: o estabelecimento publica a oportunidade, um prestador autônomo aceita, o pagamento fica em custódia e o repasse é liberado quando o serviço é aprovado.">
     <meta property="og:title" content="Abastece Já — reposição sob demanda">
     <meta property="og:description" content="Promotores e repositores sob demanda para mercados, atacarejos e distribuidoras.">
     <meta name="theme-color" content="#0b1324">
@@ -42,8 +42,8 @@
                 <h1>Elimine a ruptura de gôndola e aumente o faturamento do seu supermercado</h1>
                 <p class="lead">Conecte sua loja a promotores e repositores cadastrados, sob demanda. Sem mensalidade e sem custo fixo.</p>
                 <div class="hero-actions">
-                    <a href="/entrar?modo=criar" class="btn btn-gold">Solicitar um promotor</a>
-                    <a href="/painel-promotor?modo=criar" class="btn btn-ghost">Sou promotor e quero me cadastrar</a>
+                    <a href="/entrar?modo=criar" class="btn btn-gold">Solicitar um prestador</a>
+                    <a href="/painel-promotor?modo=criar" class="btn btn-ghost">Sou prestador e quero me cadastrar</a>
                 </div>
                 <p class="hero-note">Você só paga depois do serviço feito, por Pix ou cartão. A nota é emitida automaticamente. <strong>Sem baixar nada:</strong> acesse direto pelo navegador, no celular ou no computador.</p>
             </div>
@@ -65,9 +65,9 @@
                         <div><dt>Serviço</dt><dd>Reposição de bebidas</dd></div>
                         <div><dt>Quando</dt><dd>Hoje, 14h às 18h</dd></div>
                         <div><dt>Valor do turno</dt><dd data-ex="bruto">R$&nbsp;200,00</dd></div>
-                        <div><dt>Líquido estimado do promotor</dt><dd data-ex="liquido">R$&nbsp;148,52</dd></div>
+                        <div><dt>Prestador pode receber até</dt><dd data-ex="liquido">R$&nbsp;148,52</dd></div>
                     </dl>
-                    <p class="ex-nota" id="ex-nota">Estimativa para promotor Bronze, pagamento por Pix, já descontadas as taxas do Mercado Pago e da plataforma. Valores de exemplo.</p>
+                    <p class="ex-nota" id="ex-nota">Valor estimado de até esse montante, sujeito às taxas do meio de pagamento escolhido pelo contratante. Valores de exemplo.</p>
                 </figcaption>
             </figure>
         </div>
@@ -102,12 +102,12 @@
                 </div>
 
                 <div class="calc" aria-labelledby="calc-title">
-                    <h3 id="calc-title">Simule um turno e o ganho do promotor</h3>
+                    <h3 id="calc-title">Simule uma oportunidade e o repasse estimado</h3>
                     <label for="calc-valor">Duração do turno (horas)</label>
                     <input id="calc-valor" type="number" inputmode="decimal" min="4" max="7" step="0.5" value="4">
                     <p id="calc-erro" class="calc-erro" role="alert" hidden>Informe uma duração entre 4 e 7 horas.</p>
                     <div class="calc-sel">
-                        <div><label for="calc-nivel">Nível do promotor</label>
+                        <div><label for="calc-nivel">Nível do prestador</label>
                             <select id="calc-nivel"></select></div>
                         <div><label for="calc-meio">Meio de pagamento</label>
                             <select id="calc-meio"></select></div>
@@ -115,11 +115,9 @@
                     <dl class="calc-out" id="calc-out">
                         <div class="row"><dt>Sua loja paga (valor bruto)</dt><dd id="calc-total">R$&nbsp;200,00</dd></div>
                         <div class="row neg"><dt id="calc-mp-rot">Taxa do Mercado Pago</dt><dd id="calc-mp">−&nbsp;R$&nbsp;1,98</dd></div>
-                        <div class="row"><dt>Valor após a taxa do Mercado Pago</dt><dd id="calc-liqmp">R$&nbsp;198,02</dd></div>
-                        <div class="row neg"><dt id="calc-com-rot">Comissão da plataforma</dt><dd id="calc-com">−&nbsp;R$&nbsp;49,50</dd></div>
-                        <div class="row total"><dt>Líquido do promotor</dt><dd id="calc-liquido">R$&nbsp;148,52</dd></div>
+                        <div class="row total"><dt>Repasse estimado ao prestador (até)</dt><dd id="calc-liquido">R$&nbsp;148,52</dd></div>
                     </dl>
-                    <p class="calc-note" id="calc-note">A taxa do Mercado Pago é descontada primeiro, sobre o valor bruto; a comissão da plataforma incide sobre o que sobra. Pagamento da loja só depois do serviço. Detalhes nos <a href="#" data-termos>Termos de Uso</a>.</p>
+                    <p class="calc-note" id="calc-note">Valor estimado de até esse montante, sujeito às taxas do meio de pagamento escolhido pelo contratante. O repasse líquido exato só é confirmado depois do pagamento e da aprovação do serviço. Detalhes nos <a href="#" data-termos>Termos de Uso</a>.</p>
                 </div>
             </div>
         </div>
@@ -138,11 +136,11 @@
                 </li>
                 <li>
                     <span class="step-n">2</span>
-                    <div><h3>Um promotor aceita</h3><p>Promotores cadastrados e aprovados da região veem a vaga e aceitam.</p></div>
+                    <div><h3>Um prestador aceita</h3><p>Prestadores autônomos cadastrados e aprovados da região veem a oportunidade disponível e aceitam.</p></div>
                 </li>
                 <li>
                     <span class="step-n">3</span>
-                    <div><h3>Serviço feito, pagamento por QR Code</h3><p>O gestor escaneia o QR Code do promotor e paga por Pix ou cartão. O valor é dividido na hora e a nota é emitida.</p></div>
+                    <div><h3>Serviço feito, aprovação do gerente</h3><p>O prestador faz check-in e check-out com foto. O gerente aprova o serviço e só então o repasse é liberado ao prestador.</p></div>
                 </li>
             </ol>
         </div>
@@ -194,8 +192,8 @@
             <ul class="pilares">
                 <li><h3>Treinamento obrigatório certificado</h3><p>O promotor só aceita turnos depois de concluir o treinamento PRATICAMENTE e a habilitação da categoria (vídeo + questionário com 100% de acerto).</p></li>
                 <li><h3>Check-in via QR Code e GPS</h3><p>A presença é registrada no local, a até 100 m da loja, antes de iniciar o serviço.</p></li>
-                <li><h3>Foto de checkout obrigatória</h3><p>O pagamento só é liberado depois que o promotor envia a foto da gôndola reabastecida, disponível para sua auditoria.</p></li>
-                <li><h3>Repasse direto via Mercado Pago</h3><p>O pagamento é processado pelo Mercado Pago e dividido automaticamente entre promotor e plataforma, com nota de serviço emitida na hora.</p></li>
+                <li><h3>Foto de checkout obrigatória</h3><p>O repasse só é liberado depois que o prestador envia a foto da gôndola reabastecida e o gerente aprova o serviço.</p></li>
+                <li><h3>Pagamento em custódia via Mercado Pago</h3><p>O pagamento é processado pelo Mercado Pago e fica em custódia até a aprovação do serviço; depois o repasse segue ao prestador, com nota de serviço emitida na hora.</p></li>
             </ul>
         </div>
     </section>

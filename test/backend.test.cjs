@@ -43,10 +43,12 @@ async function modulo(id = "m1", ordem = 1, dur = 100) { await set("treinamento_
 async function concluirTreino(uid) { await modulo(); await set("treinamento_progresso", `${uid}_m1`, { uid, moduloId: "m1", validoSeg: 100, concluido: true }); }
 const LOJA_LAT = -22.4358, LOJA_LNG = -46.8216;
 async function lojaComCartao(uid = "lojaA") { await set("contratantes", uid, { uid, razaoSocial: "Mercado " + uid, localizacao: { lat: LOJA_LAT, lng: LOJA_LNG, cidade: "Itapira", uf: "SP" } }); await set("cartoes", uid, { uid, status: "ativo", ultimos4: "1234" }); }
-async function pedido(over = {}) {
+async function pedido({ __escrow = false, ...over } = {}) {
   await lojaComCartao();
   const r = await chamar("POST", "/criarPedido", { token: "lojaA", body: { loja: "Mercado A — Rua 1", data: dia(2), entrada: "08:00", saida: "12:00", foco: "Mercearia", ...over } });
-  ok(r, "criarPedido"); return r.json.id;
+  ok(r, "criarPedido");
+  if (!__escrow) await ctx.db.collection("solicitacoes").doc(r.json.id).update({ escrow: false, pagamentoStatus: "legacy" });   // os testes financeiros abaixo cobrem o fluxo ANTIGO (pagar depois do serviço); a custódia tem testes próprios
+  return r.json.id;
 }
 /** marca o serviço como executado (check-in/out) sem passar pela API: usado nos testes financeiros, que não são sobre geofence */
 async function executar(sid) { await ctx.db.collection("solicitacoes").doc(sid).update({ fase: "executada", checkin: { em: new E.Timestamp(Date.now()), noRaio: true }, checkout: { em: new E.Timestamp(Date.now()), gondola: "cheia" } }); }
@@ -86,7 +88,8 @@ t("oferta acima do padrão: R$ 250 vale no resumo, no pedido congelado, no aceit
   await semear({ treinado: true }); await lojaComCartao();
   const r = await chamar("POST", "/criarPedido", { token: "lojaA", body: { loja: "Mercado A — Rua 1", data: dia(2), entrada: "06:00", saida: "12:00", foco: "Mercearia", valorCentavos: 25000 } });
   ok(r); assert.equal(r.json.valor, 25000); assert.equal(r.json.total, 25000);
-  const sid = r.json.id, ped = await get("solicitacoes", sid); assert.equal(ped.valorCentavos, 25000);
+  const sid = r.json.id; await ctx.db.collection("solicitacoes").doc(sid).update({ escrow: false, pagamentoStatus: "legacy" });   // fluxo antigo (a custódia tem testes próprios)
+  const ped = await get("solicitacoes", sid); assert.equal(ped.valorCentavos, 25000);
   assert.equal((await get("solicitacoes_financeiro", sid)).total, 25000);
   const congelado = (await get("pagamentos_internos", sid)).split; assert.equal(congelado.valor, 25000); assert.equal(congelado.promotor + congelado.app + congelado.taxaMp, congelado.total);
   assert.ok(ped.valorPromotorCentavos > 14250, "o promotor vê mais do que no padrão");
@@ -154,7 +157,7 @@ t("carência: saldo pendente → disponível só depois de LIBERACAO_DIAS; saque
 });
 t("Pix recém-alterado trava saques por 24h", async () => {
   await cenarioPago(); E.avancar(3 * DIA);
-  ok(await chamar("PUT", "/perfil/promotor/pix", { token: "prom1", body: { tipo: "E-mail", chave: "novo@pix.com" } }));
+  ok(await chamar("PUT", "/perfil/promotor/pix", { token: "prom1", body: { tipo: "E-mail", chave: "novo@pix.com", titularCpf: cpf(0) } }));
   falha(await chamar("POST", "/carteira/saque", { token: "prom1", body: { valorCentavos: 5000 } }), 403, "pix-recente");
   const p = await get("profissionais_privado", "prom1"); assert.ok(!JSON.stringify(p).includes("novo@pix.com"), "Pix em texto puro!");
 });
@@ -356,12 +359,23 @@ t("regras de aceite: aprovação, limite semanal, conflito de horário, janela d
   falha(await chamar("POST", "/aceitarTurno", { token: "prom2", body: { solicitacaoId: ex.json.id } }), 403, "exclusivo");
   E.avancar(6 * 60_000); ok(await chamar("POST", "/aceitarTurno", { token: "prom2", body: { solicitacaoId: ex.json.id } }));
 });
-t("avaliação: uma vez por serviço pago, só pela loja dona, média do profissional atualizada", async () => {
+t("avaliação mútua: só depois do serviço pago, uma vez por lado, nasce pending_moderation e a média pública só muda quando o ADM aprova", async () => {
   const sid = await cenarioPago();
   falha(await chamar("POST", "/avaliarServico", { token: "lojaA", body: { solicitacaoId: sid, estrelas: 6 } }), 400, "dados-invalidos");
   ok(await chamar("POST", "/avaliarServico", { token: "lojaA", body: { solicitacaoId: sid, estrelas: 4, comentario: "ok" } }));
   falha(await chamar("POST", "/avaliarServico", { token: "lojaA", body: { solicitacaoId: sid, estrelas: 5 } }), 409, "ja-avaliado");
+  assert.equal((await get("avaliacoes", `${sid}_loja`)).status, "pending_moderation");
+  assert.equal((await get("profissionais", "prom1")).ratingMedia, undefined, "nada público antes da moderação");
+  ok(await chamar("POST", "/avaliarServico", { token: "prom1", body: { solicitacaoId: sid, estrelas: 5, comentario: "loja organizada" } }));
+  falha(await chamar("POST", "/avaliarServico", { token: "lojaB", body: { solicitacaoId: sid, estrelas: 5 } }), 404, "nao-encontrado");
+  falha(await chamar("POST", `/admin/avaliacoes/${sid}_loja/moderar`, { token: "lojaA", body: { decisao: "aprovar" } }), 403);
+  const fila = await chamar("GET", "/admin/avaliacoes", { token: "adm" }); ok(fila); assert.equal(fila.json.length, 2);
+  ok(await chamar("POST", `/admin/avaliacoes/${sid}_loja/moderar`, { token: "adm", body: { decisao: "aprovar" } }));
   assert.equal((await get("profissionais", "prom1")).ratingMedia, 4);
+  ok(await chamar("POST", `/admin/avaliacoes/${sid}_promotor/moderar`, { token: "adm", body: { decisao: "ocultar" } }));
+  assert.ok(!(await get("contratantes", "lojaA"))?.ratingMedia, "rejeitada não entra na média");
+  ok(await chamar("POST", `/admin/avaliacoes/${sid}_loja/moderar`, { token: "adm", body: { decisao: "ocultar" } }));
+  assert.equal((await get("profissionais", "prom1")).ratingMedia, 0, "ocultar uma publicada a tira da média");
 });
 t("cron de liberação exige segredo; rate limit devolve 429", async () => {
   falha(await chamar("POST", "/interno/liberar", { headers: { "x-cron-secret": "errado" } }), 401);
@@ -1248,10 +1262,99 @@ t("root: bootstrap por ROOT_BOOTSTRAP_EMAIL promove só admin com e-mail verific
 });
 
 
+// ================= CUSTÓDIA (escrow): pagamento ANTES do serviço, aprovação do gerente, repasse e estornos =================
+const MP_OK = (sid, over = {}) => pgMP(sid, over);
+async function escrowAceito() { await semear({ treinado: true }); const sid = await pedido({ __escrow: true }); ok(await chamar("POST", "/aceitarTurno", { token: "prom1", body: { solicitacaoId: sid } })); return sid; }
+const pagarEscrow = async (sid, over = {}) => { mpMock({ "GET /v1/payments/777": MP_OK(sid, over) }); return chamar("POST", "/confirmarPagamento", { token: "lojaA", body: { solicitacaoId: sid, paymentId: "777" } }); };
+const executarEscrow = (sid) => ctx.db.collection("solicitacoes").doc(sid).update({ fase: "executada", statusServico: "awaiting_manager_approval", executadaEm: new E.Timestamp(Date.now()), checkin: { em: new E.Timestamp(Date.now()), noRaio: true }, checkout: { em: new E.Timestamp(Date.now()), gondola: "cheia" } });
+
+t("custódia: a loja paga no match (antes do serviço); check-in só depois do pagamento; o crédito do prestador fica em custódia", async () => {
+  const sid = await escrowAceito(); assert.equal((await get("solicitacoes", sid)).pagamentoStatus, "pending");
+  falha(await chamar("POST", "/checkin", { token: "prom1", body: { solicitacaoId: sid, lat: LOJA_LAT, lng: LOJA_LNG, precisao: 12, idadeFixMs: 800 } }), 402, "pagamento-pendente");
+  ok(await pagarEscrow(sid));
+  const p = await get("solicitacoes", sid);
+  assert.equal(p.status, "aceita", "continua aceita: o serviço ainda não foi feito"); assert.equal(p.pagamentoStatus, "paid"); assert.equal(p.pagamentoMetodo, "credit_card");
+  const sp = (await get("pagamentos_internos", sid)).split; assert.equal(p.valorPromotorCentavos, sp.promotor, "valor líquido exato gravado");
+  const cred = (await get("lancamentos", `pg_${sid}_prof`)); assert.equal(cred.situacao, "pendente"); assert.ok(cred.liberaEm.toMillis() > Date.now() + 365 * DIA * 10, "carência indefinida");
+  E.avancar(400 * DIA); ok(await chamar("POST", "/admin/liberar-saldos", { token: "adm" }));
+  assert.equal((await get("lancamentos", `pg_${sid}_prof`)).situacao, "pendente", "o relógio não libera dinheiro em custódia");
+  const pix = await pagarEscrow(sid); assert.equal(pix.status === 200 || pix.status === 400, true);
+});
+t("custódia: pagamento por Pix é identificado (pagamentoMetodo=pix) e o valor líquido exato difere do cartão", async () => {
+  const sid = await escrowAceito(); ok(await pagarEscrow(sid, { payment_type_id: "bank_transfer", payment_method_id: "pix", fee_details: [{ type: "mercadopago_fee", amount: 0.99 }] }));
+  const p = await get("solicitacoes", sid); assert.equal(p.pagamentoMetodo, "pix"); assert.equal(p.pagamentoStatus, "paid");
+});
+t("custódia: gerente aprova → líquido liberado e vira repasse (saque rep_) com ledger conciliado; só a loja dona aprova; idempotente", async () => {
+  const sid = await escrowAceito(); ok(await pagarEscrow(sid));
+  falha(await chamar("POST", "/aprovarServico", { token: "lojaA", body: { solicitacaoId: sid } }), 409, "execucao-pendente");
+  await executarEscrow(sid);
+  falha(await chamar("POST", "/aprovarServico", { token: "lojaB", body: { solicitacaoId: sid } }), 404, "nao-encontrado");
+  falha(await chamar("POST", "/aprovarServico", { token: "prom1", body: { solicitacaoId: sid } }), 403);
+  const r = await chamar("POST", "/aprovarServico", { token: "lojaA", body: { solicitacaoId: sid } }); ok(r);
+  const p = await get("solicitacoes", sid); assert.equal(p.status, "paga"); assert.equal(p.statusServico, "approved");
+  assert.equal(r.json.valorCentavos, p.valorPromotorCentavos); assert.equal(r.json.repasse, "fila-manual", "payout desligado → fila do ADM");
+  const q = await get("saques", `rep_${sid}`); assert.equal(q.status, "solicitado"); assert.equal(q.valorCentavos, p.valorPromotorCentavos); assert.equal(q.origem, "repasse_aprovacao");
+  assert.equal((await chamar("POST", "/aprovarServico", { token: "lojaA", body: { solicitacaoId: sid } })).json.jaAprovado, true);
+  const c = await chamar("GET", "/admin/conciliacao", { token: "adm" }); assert.equal(c.json.ok, true, JSON.stringify(c.json.divergencias));
+});
+t("custódia: repasse automático via MP Payouts (Pix e conta) quando ligado; sucesso fecha o saque como pago", async () => {
+  const sid = await escrowAceito(); ok(await pagarEscrow(sid)); await executarEscrow(sid);
+  await ctx.db.collection("profissionais_privado").doc("prom1").set({ pixAlteradoEm: new E.Timestamp(Date.now() - 3 * DIA) }, { merge: true });
+  const log = []; mpRota({ "POST /v1/payouts": (init) => { log.push(JSON.parse(init.body)); return { corpo: { id: "PO1", status: "pending" } }; }, "GET /v1/payouts/PO1/transactions": { results: [{ status: "success" }] } });
+  ctx.repasse = ctx.repasse; const C = require("../server/lib/config"); C.MP_PAYOUT_ATIVO = true;
+  try { const r = await chamar("POST", "/aprovarServico", { token: "lojaA", body: { solicitacaoId: sid } }); ok(r); assert.equal(r.json.repasse, "pago", JSON.stringify(await get("saques", `rep_${sid}`))); }
+  finally { C.MP_PAYOUT_ATIVO = false; }
+  assert.equal((await get("saques", `rep_${sid}`)).envioAutomatico?.motivo, undefined, JSON.stringify((await get("saques", `rep_${sid}`)).envioAutomatico)); assert.equal(log[0].transactions[0].type, "pix"); assert.equal(log[0].transactions[0].pix.type, "CPF"); assert.equal((await get("saques", `rep_${sid}`)).status, "pago");
+});
+t("custódia: cancelamento pelo PRESTADOR (pedido pago) = estorno total + perda temporária de prioridade; o aceite fica bloqueado", async () => {
+  const sid = await escrowAceito(); ok(await pagarEscrow(sid));
+  const log = []; mpRota({ "POST /v1/payments/777/refunds": (init) => { log.push(JSON.parse(init.body || "{}")); return { id: 9001 }; } });
+  const r = await chamar("POST", "/desistirTurno", { token: "prom1", body: { solicitacaoId: sid } }); ok(r);
+  assert.equal(r.json.reembolso.reembolsado, true); assert.deepEqual(log[0], {}, "sem amount = devolução de 100%");
+  const p = await get("solicitacoes", sid); assert.equal(p.status, "cancelada"); assert.equal(p.pagamentoStatus, "refunded"); assert.equal((await get("pagamentos_internos", sid)).status, "estornado");
+  assert.ok((await get("profissionais", "prom1")).prioridadeReduzidaAteMs > Date.now());
+  const novo = await pedido({ __escrow: true, data: dia(3) }); falha(await chamar("POST", "/aceitarTurno", { token: "prom1", body: { solicitacaoId: novo } }), 403, "prioridade-reduzida");
+  const c = await chamar("GET", "/admin/conciliacao", { token: "adm" }); assert.equal(c.json.ok, true, JSON.stringify(c.json.divergencias));
+});
+t("custódia: no-show da LOJA = estorno PARCIAL (retém deslocamento → prestador + taxa operacional → plataforma) e a conciliação fecha", async () => {
+  const sid = await escrowAceito(); ok(await pagarEscrow(sid));
+  await ctx.db.collection("solicitacoes").doc(sid).update({ fase: "em_andamento", checkin: { em: new E.Timestamp(Date.now() - 3600_000), noRaio: true } });
+  const log = []; mpRota({ "POST /v1/payments/777/refunds": (init) => { log.push(JSON.parse(init.body)); return { id: 9002 }; } });
+  const r = await chamar("POST", "/reportarFaltaLoja", { token: "prom1", body: { solicitacaoId: sid, motivo: "Loja fechada no horário" } }); ok(r);
+  const pag = await get("pagamentos_internos", sid); assert.equal(pag.status, "estornado_parcial");
+  assert.equal(pag.retencaoCentavos, 2000 + Math.round(pag.split.total * 0.1)); assert.equal(pag.retencaoPromotorCentavos, 2000);
+  assert.equal(log[0].amount, (pag.split.total - pag.retencaoCentavos) / 100, "MP devolve total − retenção");
+  assert.equal((await get("lancamentos", `ret_${sid}_prof`)).dDisponivel, 2000);
+  assert.equal((await get("solicitacoes", sid)).pagamentoStatus, "partially_refunded");
+  const c = await chamar("GET", "/admin/conciliacao", { token: "adm" }); assert.equal(c.json.ok, true, JSON.stringify(c.json.divergencias));
+});
+t("custódia: Root edita as regras de cancelamento (valida limites, auditado); admin comum não", async () => {
+  E.tokens.adm.auth_time = Math.floor(E.clock.now / 1000);
+  falha(await chamar("PUT", "/root/cancelamento", { token: "admN", body: { deslocamentoCentavos: 1500, operacionalBps: 800, bloqueioHoras: 12 } }), 403);
+  falha(await chamar("PUT", "/root/cancelamento", { token: "adm", body: { deslocamentoCentavos: -1, operacionalBps: 800, bloqueioHoras: 12 } }), 400, "cancelamento-invalido");
+  ok(await chamar("PUT", "/root/cancelamento", { token: "adm", body: { deslocamentoCentavos: 1500, operacionalBps: 800, bloqueioHoras: 12 } }));
+  assert.equal((await chamar("GET", "/root/cancelamento", { token: "adm" })).json.deslocamentoCentavos, 1500);
+});
+t("recebimento: Pix ou conta de qualquer banco; CPF do titular = CPF do cadastro; número de cartão é recusado", async () => {
+  await semear({ treinado: true });
+  const conta = { forma: "conta", banco: "260", agencia: "0001", conta: "1234567", digito: "8", tipoConta: "corrente", titularCpf: cpf(0) };
+  falha(await chamar("PUT", "/perfil/promotor/recebimento", { token: "prom1", body: { ...conta, titularCpf: cpf(1) } }), 400, "titular-diferente");
+  falha(await chamar("PUT", "/perfil/promotor/recebimento", { token: "prom1", body: { ...conta, conta: "4539578763621486" } }), 400, "parece-cartao");
+  const r = await chamar("PUT", "/perfil/promotor/recebimento", { token: "prom1", body: conta }); ok(r); assert.match(r.json.recebimento.conta, /^••••67-8$/);
+  assert.ok(!JSON.stringify(await get("profissionais_privado", "prom1")).includes("1234567"), "conta em texto puro!");
+  const g = await chamar("GET", "/perfil/privado", { token: "prom1" }); assert.equal(g.json.recebimento.forma, "conta");
+});
+t("root por e-mail: a conta praticamentelideranca@gmail.com é Root no servidor, sem segundo login e sem claim prévia; e-mail não verificado não vale", async () => {
+  assert.equal(Seg.ehRoot({ email: "praticamentelideranca@gmail.com", email_verified: true }), true);
+  assert.equal(Seg.ehRoot({ email: "PraticamenteLideranca@gmail.com", email_verified: true }), true);
+  assert.equal(Seg.ehRoot({ email: "praticamentelideranca@gmail.com", email_verified: false }), false);
+  assert.equal(Seg.ehRoot({ email: "outro@gmail.com", email_verified: true }), false);
+});
+
 (async () => {
   let falhas = 0;
   for (const [nome, fn] of testes) {
-    reset(); const log = console.warn; console.warn = () => {}; const err = console.error; console.error = () => {};
+    reset(); const log = console.warn; console.warn = () => {}; const err = console.error; console.error = process.env.DBG ? err : () => {};
     try { await fn(); console.log = console.log; process.stdout.write(`  ✓ ${nome}\n`); }
     catch (e) { falhas++; process.stdout.write(`  ✗ ${nome}\n      ${String(e.stack || e).split("\n").slice(0, 4).join("\n      ")}\n`); }
     finally { console.warn = log; console.error = err; }

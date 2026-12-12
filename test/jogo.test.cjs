@@ -44,7 +44,9 @@ async function lojaComCartao(uid = "lojaA", extra = {}) { await set("contratante
 async function pedido(over = {}, token = "lojaA") {
   await lojaComCartao(token);
   const r = await chamar("POST", "/criarPedido", { token, body: { loja: "Mercado A — Rua 1", data: V.hojeSP(), entrada: "10:00", saida: "14:00", foco: "Mercearia", ...over } });
-  ok(r, "criarPedido"); return r.json.id;
+  ok(r, "criarPedido");
+  await ctx.db.collection("solicitacoes").doc(r.json.id).update({ escrow: false, pagamentoStatus: "legacy" });   // estes testes cobrem o fluxo ANTIGO (pagar depois do serviço); a custódia tem testes próprios em backend.test.cjs
+  return r.json.id;
 }
 const aceitar = (sid, token = "prom1") => chamar("POST", "/aceitarTurno", { token, body: { solicitacaoId: sid } });
 const fix = (extra = {}) => ({ lat: LAT, lng: LNG, precisao: 12, idadeFixMs: 800, ...extra });

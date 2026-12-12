@@ -46,7 +46,6 @@ export const GEO_RAIO_METROS = 100;
 export const CANCELAMENTO_TARDIO_HORAS = 12;                // espelho de server/lib/config.js
 export const MULTAS_CENTAVOS = Object.freeze({ desistencia_tardia: 3000, falta_promotor: 5000, cancelamento_tardio_loja: 4000, falta_loja: 5000 });   // espelho de server/lib/config.js
 export const LIBERACAO_DIAS = 2;                            // carência até o saldo ficar sacável (espelho de server/lib/config.js; o servidor lê LIBERACAO_DIAS do ambiente)
-export const MP_OAUTH_VALIDADE_MESES = 6;                   // validade do token OAuth do Mercado Pago do promotor (depois disso é preciso vincular de novo)
 export const VIDAS_MAX = 3;
 export const BONUS_RUPTURA_CENTAVOS = [2000, 3000, 5000];   // espelho de server/lib/config.js → RUPTURA.BONUS_OPCOES_CENTAVOS
 export const FCM_VAPID_KEY = "";                            // Firebase Console → Configurações → Cloud Messaging → Certificados push da Web. Vazio = sem push com o app fechado.

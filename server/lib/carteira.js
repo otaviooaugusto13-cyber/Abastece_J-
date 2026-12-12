@@ -61,11 +61,11 @@ function criarCarteira({ db, FieldValue, Timestamp }) {
   // ---------- 1) Crédito do pagamento (chamado DENTRO da transação que marca o pedido como pago) ----------
   const idsPagamento = (pedidoId) => [`pg_${pedidoId}_prof`, `pg_${pedidoId}_com`];
   const lerParaCredito = (tx, { pedidoId, promotorUid }) => ler(tx, { uids: [promotorUid, C.PLATAFORMA_UID], ids: idsPagamento(pedidoId) });
-  function creditarPagamento(tx, estado, { pedidoId, promotorUid, split, liberaEmMs }) {
+  function creditarPagamento(tx, estado, { pedidoId, promotorUid, split, liberaEmMs, descricao = "Diária recebida (em carência)" }) {
     if (split.promotor + split.app + (Number.isInteger(split.taxaMp) ? split.taxaMp : 0) !== split.total) throw new Error("split inconsistente");   // taxa do Mercado Pago fica com o MP (não é lançada no ledger)
     const liberaEm = Timestamp.fromMillis(liberaEmMs);
     return escrever(tx, estado, [
-      { id: `pg_${pedidoId}_prof`, uid: promotorUid, tipo: "credito_diaria", dPendente: split.promotor, situacao: "pendente", liberaEm, pedidoId, descricao: "Diária recebida (em carência)" },
+      { id: `pg_${pedidoId}_prof`, uid: promotorUid, tipo: "credito_diaria", dPendente: split.promotor, situacao: "pendente", liberaEm, pedidoId, descricao },
       // nos 2 primeiros turnos do promotor a comissão é 0%: não existe lançamento de comissão (o ledger recusa lançamento zerado)
       ...(split.app > 0 ? [{ id: `pg_${pedidoId}_com`, uid: C.PLATAFORMA_UID, tipo: "comissao", dDisponivel: split.app, pedidoId, descricao: "Comissão da plataforma" }] : [])
     ]);
@@ -94,7 +94,12 @@ function criarCarteira({ db, FieldValue, Timestamp }) {
 
   // ---------- 3) Estorno (reembolso/chargeback/administrativo) ----------
   /** Desfaz o repasse e a comissão de um pedido pago. Idempotente. Chamar DEPOIS de o estorno existir no Mercado Pago. */
-  async function estornarPedido({ pedidoId, motivo, origem, ator, mpRefundId = null }) {
+  async function estornarPedido({ pedidoId, motivo, origem, ator, mpRefundId = null, statusPedido = "estornada", retencao = null }) {
+    // `statusPedido`: status gravado no pedido (null = não mexe: cancelamentos já gravaram "cancelada").
+    // `retencao` { promotorCentavos, plataformaCentavos }: estorno PARCIAL — o que o MP devolveu à loja é (total − retenção); o ledger desfaz tudo e relança só a retenção
+    //   (taxa de deslocamento → prestador; taxa operacional → plataforma).
+    const ret = retencao ? { prof: retencao.promotorCentavos | 0, com: retencao.plataformaCentavos | 0 } : null;
+    if (ret && (ret.prof < 0 || ret.com < 0 || ret.prof + ret.com <= 0)) throw new Falha(400, "Retenção inválida.", "retencao-invalida");
     return db.runTransaction(async (tx) => {
       const pagRef = db.collection("pagamentos_internos").doc(pedidoId), solRef = db.collection("solicitacoes").doc(pedidoId);
       const [pagS, solS, credS] = await Promise.all([tx.get(pagRef), tx.get(solRef), tx.get(refLanc(`pg_${pedidoId}_prof`))]);
@@ -103,19 +108,51 @@ function criarCarteira({ db, FieldValue, Timestamp }) {
       if (pag.status === "estornado") return { jaEstornado: true };
       if (pag.status !== "aprovado" || !cred) throw new Falha(409, "Só é possível estornar pagamentos aprovados.", "estorno-invalido");
       const notaS = sol?.notaId ? await tx.get(db.collection("notas").doc(sol.notaId)) : null;
-      const estado = await ler(tx, { uids: [cred.carteiraUid, C.PLATAFORMA_UID], ids: [`est_${pedidoId}_prof`, `est_${pedidoId}_com`] });
+      if (ret && ret.prof + ret.com > pag.split.total) throw new Falha(400, "A retenção não pode passar do valor pago.", "retencao-invalida");
+      const estado = await ler(tx, { uids: [cred.carteiraUid, C.PLATAFORMA_UID], ids: [`est_${pedidoId}_prof`, `est_${pedidoId}_com`, `ret_${pedidoId}_prof`, `ret_${pedidoId}_com`] });
       const valorProf = cred.dPendente, valorCom = pag.split.app;
       const jaLiberado = cred.situacao === "liberado";
       escrever(tx, estado, [
         { id: `est_${pedidoId}_prof`, uid: cred.carteiraUid, tipo: "estorno", dPendente: jaLiberado ? 0 : -valorProf, dDisponivel: jaLiberado ? -valorProf : 0, pedidoId, descricao: `Estorno: ${motivo}`.slice(0, 160) },
-        ...(valorCom > 0 ? [{ id: `est_${pedidoId}_com`, uid: C.PLATAFORMA_UID, tipo: "estorno_comissao", dDisponivel: -valorCom, pedidoId, descricao: `Estorno de comissão: ${motivo}`.slice(0, 160) }] : [])
+        ...(valorCom > 0 ? [{ id: `est_${pedidoId}_com`, uid: C.PLATAFORMA_UID, tipo: "estorno_comissao", dDisponivel: -valorCom, pedidoId, descricao: `Estorno de comissão: ${motivo}`.slice(0, 160) }] : []),
+        ...(ret && ret.prof > 0 ? [{ id: `ret_${pedidoId}_prof`, uid: cred.carteiraUid, tipo: "indenizacao_deslocamento", dDisponivel: ret.prof, pedidoId, descricao: "Taxa de deslocamento (cancelamento pelo estabelecimento)" }] : []),
+        ...(ret && ret.com > 0 ? [{ id: `ret_${pedidoId}_com`, uid: C.PLATAFORMA_UID, tipo: "taxa_cancelamento", dDisponivel: ret.com, pedidoId, descricao: "Taxa operacional de cancelamento" }] : [])
       ], ator);
       tx.update(refLanc(`pg_${pedidoId}_prof`), { situacao: "estornado" });
-      tx.update(pagRef, { status: "estornado", estorno: { motivo: String(motivo).slice(0, 300), origem, ator, mpRefundId, em: FieldValue.serverTimestamp() } });
-      if (sol) tx.update(solRef, { status: "estornada", estornadaEm: FieldValue.serverTimestamp() });
+      const devolvido = ret ? pag.split.total - ret.prof - ret.com : pag.split.total;
+      tx.update(pagRef, { status: ret ? "estornado_parcial" : "estornado", ...(ret ? { retencaoCentavos: ret.prof + ret.com, retencaoPromotorCentavos: ret.prof } : {}), estorno: { motivo: String(motivo).slice(0, 300), origem, ator, mpRefundId, devolvidoCentavos: devolvido, em: FieldValue.serverTimestamp() } });
+      if (sol && statusPedido) tx.update(solRef, { status: statusPedido, estornadaEm: FieldValue.serverTimestamp() });
+      if (sol && !statusPedido) tx.update(solRef, { pagamentoStatus: ret ? "partially_refunded" : "refunded", estornadaEm: FieldValue.serverTimestamp() });
       if (notaS?.exists) tx.update(notaS.ref || db.collection("notas").doc(sol.notaId), { status: "cancelada", estornoEm: FieldValue.serverTimestamp() });
-      tx.set(db.collection("estornos").doc(pedidoId), { pedidoId, valorCentavos: pag.split.total, motivo: String(motivo).slice(0, 300), origem, ator, mpRefundId, promotorUid: cred.carteiraUid, criadoEm: FieldValue.serverTimestamp() });
-      return { estornado: true, saldoNegativo: estado.saldos.get(cred.carteiraUid).disponivel < 0 };
+      tx.set(db.collection("estornos").doc(pedidoId), { pedidoId, valorCentavos: devolvido, valorPagoCentavos: pag.split.total, ...(ret ? { retencaoCentavos: ret.prof + ret.com } : {}), motivo: String(motivo).slice(0, 300), origem, ator, mpRefundId, promotorUid: cred.carteiraUid, criadoEm: FieldValue.serverTimestamp() });
+      return { estornado: true, parcial: !!ret, devolvidoCentavos: devolvido, saldoNegativo: estado.saldos.get(cred.carteiraUid).disponivel < 0 };
+    });
+  }
+
+  // ---------- 3b) Custódia (escrow): aprovação do gerente libera o líquido e o transforma em repasse ----------
+  /**
+   * Aprovação do gerente da loja: o crédito em custódia (`pg_<pedido>_prof`, em carência "infinita") vira saldo disponível E, se o prestador já tem dados de
+   * recebimento (Pix ou conta), vira na mesma transação um saque `rep_<pedido>` (status "solicitado") que o repasse automático (lib/repasse.js) ou o ADM paga.
+   * Sem dados de recebimento: só libera para a carteira (o prestador cadastra e saca). Idempotente (ids determinísticos). Lança 409 se não há crédito em custódia.
+   */
+  async function liberarCustodia({ pedidoId, promotorUid, pixEnc = null, pixTipo = null, ator = "gerente" }) {
+    return db.runTransaction(async (tx) => {
+      const credId = `pg_${pedidoId}_prof`, libId = `lib_${credId}`, saqLid = `saq_rep_${pedidoId}`, saqRef = db.collection("saques").doc(`rep_${pedidoId}`);
+      const [credS, saqS] = await Promise.all([tx.get(refLanc(credId)), tx.get(saqRef)]);
+      const cred = credS.data();
+      if (!cred || cred.carteiraUid !== promotorUid) throw new Falha(409, "Não há valor em custódia para este serviço.", "sem-custodia");
+      if (cred.situacao === "estornado") throw new Falha(409, "O pagamento deste serviço foi estornado.", "estornado");
+      if (saqS.exists) return { jaLiberado: true, saqueId: saqRef.id, valorCentavos: saqS.data().valorCentavos };
+      const estado = await ler(tx, { uids: [promotorUid], ids: [libId, saqLid] });
+      const valor = cred.dPendente;
+      if (cred.situacao === "pendente") {
+        tx.update(refLanc(credId), { situacao: "liberado" });
+        escrever(tx, estado, [{ id: libId, uid: promotorUid, tipo: "liberacao", dPendente: -valor, dDisponivel: valor, pedidoId, ref: credId, descricao: "Serviço aprovado pelo gerente — saldo liberado" }], ator);
+      } else if (!estado.existentes.has(libId)) throw new Falha(409, "Este valor já foi liberado.", "ja-liberado");
+      if (!pixEnc) return { liberado: true, valorCentavos: valor, repasse: "sem-dados-de-recebimento" };
+      tx.set(saqRef, { uid: promotorUid, valorCentavos: valor, status: "solicitado", pixEnc, pixTipo: pixTipo || "", origem: "repasse_aprovacao", pedidoId, criadoEm: FieldValue.serverTimestamp() });
+      escrever(tx, estado, [{ id: saqLid, uid: promotorUid, tipo: "saque", dDisponivel: -valor, saqueId: saqRef.id, pedidoId, descricao: "Repasse do serviço aprovado" }], ator);
+      return { liberado: true, valorCentavos: valor, saqueId: saqRef.id, repasse: "solicitado" };
     });
   }
 
@@ -123,7 +160,7 @@ function criarCarteira({ db, FieldValue, Timestamp }) {
   async function solicitarSaque({ uid, valorCentavos, pixEnc, pixTipo }) {
     if (!ehCentavos(valorCentavos) || valorCentavos < C.SAQUE_MINIMO_CENTAVOS) throw new Falha(400, `Saque mínimo: R$ ${(C.SAQUE_MINIMO_CENTAVOS / 100).toFixed(2).replace(".", ",")}.`, "saque-minimo");
     if (valorCentavos > C.SAQUE_MAXIMO_CENTAVOS) throw new Falha(400, "Valor acima do limite por saque.", "saque-maximo");
-    if (!pixEnc) throw new Falha(400, "Cadastre sua chave Pix antes de sacar.", "sem-pix");
+    if (!pixEnc) throw new Falha(400, "Cadastre seus dados de recebimento (chave Pix ou conta bancária) antes de sacar.", "sem-pix");
     const ref = db.collection("saques").doc();
     return db.runTransaction(async (tx) => {
       const estado = await ler(tx, { uids: [uid], ids: [`saq_${ref.id}`] });
@@ -180,7 +217,7 @@ function criarCarteira({ db, FieldValue, Timestamp }) {
     for await (const docs of paginas("lancamentos")) for (const d of docs) {
       const l = d.data(); nLanc++;
       const c = porCarteira.get(l.carteiraUid) || { p: 0, d: 0 }; c.p += l.dPendente; c.d += l.dDisponivel; porCarteira.set(l.carteiraUid, c);
-      if (l.pedidoId) { const p = porPedido.get(l.pedidoId) || { cred: 0, com: 0, est: 0, estCom: 0 }; if (l.tipo === "credito_diaria") p.cred += l.dPendente; else if (l.tipo === "comissao") p.com += l.dDisponivel; else if (l.tipo === "estorno") p.est += l.dPendente + l.dDisponivel; else if (l.tipo === "estorno_comissao") p.estCom += l.dDisponivel; porPedido.set(l.pedidoId, p); }
+      if (l.pedidoId) { const p = porPedido.get(l.pedidoId) || { cred: 0, com: 0, est: 0, estCom: 0, ret: 0 }; if (l.tipo === "credito_diaria") p.cred += l.dPendente; else if (l.tipo === "comissao") p.com += l.dDisponivel; else if (l.tipo === "estorno") p.est += l.dPendente + l.dDisponivel; else if (l.tipo === "estorno_comissao") p.estCom += l.dDisponivel; else if (l.tipo === "indenizacao_deslocamento" || l.tipo === "taxa_cancelamento") p.ret += l.dDisponivel; porPedido.set(l.pedidoId, p); }
     }
     let somaSaldos = 0, nCarteiras = 0;
     for await (const docs of paginas("carteiras")) for (const d of docs) {
@@ -193,18 +230,19 @@ function criarCarteira({ db, FieldValue, Timestamp }) {
     let recebidoLiquido = 0, nPag = 0, conferidosMP = 0;
     const vistos = new Set();
     for await (const docs of paginas("pagamentos_internos")) for (const d of docs) {
-      const p = d.data(); if (!["aprovado", "estornado"].includes(p.status)) continue; nPag++; vistos.add(d.id);
-      const x = porPedido.get(d.id) || { cred: 0, com: 0, est: 0, estCom: 0 }, total = p.split?.total;
+      const p = d.data(); if (!["aprovado", "estornado", "estornado_parcial"].includes(p.status)) continue; nPag++; vistos.add(d.id);
+      const x = porPedido.get(d.id) || { cred: 0, com: 0, est: 0, estCom: 0, ret: 0 }, total = p.split?.total;
       const noLedger = total - (Number.isInteger(p.split?.taxaMp) ? p.split.taxaMp : 0);   // a taxa do Mercado Pago fica com o MP e não entra no ledger (modelo v2)
       if (x.cred + x.com !== noLedger) div.push({ tipo: "pagamento_sem_credito", ref: d.id, esperado: noLedger, encontrado: x.cred + x.com, descricao: "Repasse + comissão ≠ valor pago pela loja menos a taxa do Mercado Pago" });
       if (p.status === "aprovado") recebidoLiquido += noLedger;
+      else if (p.status === "estornado_parcial") { recebidoLiquido += p.retencaoCentavos || 0; if (x.cred + x.com + x.est + x.estCom + x.ret !== (p.retencaoCentavos || 0)) div.push({ tipo: "estorno_parcial_incompleto", ref: d.id, esperado: p.retencaoCentavos || 0, encontrado: x.cred + x.com + x.est + x.estCom + x.ret, descricao: "Estorno parcial: o ledger não fecha com a retenção registrada" }); }
       else if (x.cred + x.com + x.est + x.estCom !== 0) div.push({ tipo: "estorno_incompleto", ref: d.id, esperado: 0, encontrado: x.cred + x.com + x.est + x.estCom, descricao: "Pedido estornado não zera no ledger" });
       if (p.estornoParcialCentavos > 0) div.push({ tipo: "estorno_parcial_mp", ref: d.id, esperado: 0, encontrado: p.estornoParcialCentavos, descricao: "Mercado Pago registrou estorno parcial — exige ajuste manual" });
       if (mpConferir && !p.simulado && p.mpPaymentId && conferidosMP < limiteMP) {
         conferidosMP++;
-        try { const r = await mpConferir(p.mpPaymentId); const esperadoMP = p.status === "aprovado" ? "approved" : ["refunded", "charged_back"];
+        try { const r = await mpConferir(p.mpPaymentId); const esperadoMP = p.status === "aprovado" ? "approved" : p.status === "estornado_parcial" ? ["approved", "refunded"] : ["refunded", "charged_back"];
           const okMP = Array.isArray(esperadoMP) ? esperadoMP.includes(r.status) : r.status === esperadoMP;
-          if (!okMP || r.valorCentavos !== total) div.push({ tipo: "mp_divergente", ref: d.id, esperado: { status: esperadoMP, valor: total }, encontrado: r, descricao: "Status/valor diferente do Mercado Pago" });
+          if (!okMP || (p.status !== "estornado_parcial" && r.valorCentavos !== total)) div.push({ tipo: "mp_divergente", ref: d.id, esperado: { status: esperadoMP, valor: total }, encontrado: r, descricao: "Status/valor diferente do Mercado Pago" });
         } catch (e) { div.push({ tipo: "mp_indisponivel", ref: d.id, esperado: "consulta", encontrado: String(e.message).slice(0, 80), descricao: "Não foi possível consultar o Mercado Pago", informativo: true }); }
       }
     }
@@ -222,7 +260,7 @@ function criarCarteira({ db, FieldValue, Timestamp }) {
     };
   }
 
-  return { paginas, ler, escrever, lerParaCredito, creditarPagamento, liberarVencidos, estornarPedido, solicitarSaque, resolverSaque, saldo, extrato, conciliar, idsPagamento };
+  return { paginas, ler, escrever, lerParaCredito, creditarPagamento, liberarVencidos, liberarCustodia, estornarPedido, solicitarSaque, resolverSaque, saldo, extrato, conciliar, idsPagamento };
 }
 
 module.exports = { criarCarteira };

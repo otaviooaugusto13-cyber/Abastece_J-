@@ -1,5 +1,5 @@
 // Mapa de promotores ONLINE (estilo "carrinhos" de app de transporte).
-//   promotores_online/{uid}   { uid, lat, lng, rumo, precisaoM, atualizadoMs, expiraEm }  — escrito SÓ pelo servidor (POST /promotor/online)
+//   promotores_online/{uid}   { uid, foto, iniciais, lat, lng, rumo, precisaoM, atualizadoMs, expiraEm }  — escrito SÓ pelo servidor (POST /promotor/online)
 // Como a loja enxerga: GET /loja/promotores-proximos → o servidor filtra por distância (haversine) até o raio definido pelo admin e devolve
 // PINS ANÔNIMOS (sem nome/uid, coordenada arredondada a ~110 m). O navegador da loja nunca lê a coleção: não dá para varrer a frota inteira.
 // Escala: o snapshot dos online fica em memória por 3 s e é compartilhado entre todas as lojas que consultam (N lojas = 1 leitura a cada 3 s).
@@ -37,8 +37,10 @@ function filtrarPorRaio(lista, origem, raioKm, { agora = Date.now(), janelaMs = 
   }
   return out.sort((a, b) => a.distKm - b.distKm);
 }
-/** O que a LOJA recebe de cada promotor: nada que identifique a pessoa. */
-const pinAnonimo = (p) => ({ pin: pinPublico(p.uid), lat: arredondar(p.lat), lng: arredondar(p.lng), rumo: p.rumo ?? null, distKm: Math.round(p.distKm * 10) / 10 });
+const fotoPublica = (u) => { try { const x = new URL(String(u || "")); return x.protocol === "https:" && /(^|\.)(googleusercontent\.com|ggpht\.com)$/.test(x.hostname) ? x.href.slice(0, 300) : ""; } catch { return ""; } };
+const iniciaisDe = (nome) => { const t = String(nome || "").trim().split(/\s+/).filter(Boolean); return ((t[0]?.[0] || "") + (t.length > 1 ? t[t.length - 1][0] : "")).toUpperCase().slice(0, 2); };
+/** O que a LOJA recebe de cada promotor: sem uid e sem nome. Foto do perfil (login Google) e iniciais só para desenhar o pin; `recente` = sinal de GPS de agora. */
+const pinAnonimo = (p) => ({ pin: pinPublico(p.uid), lat: arredondar(p.lat), lng: arredondar(p.lng), rumo: p.rumo ?? null, distKm: Math.round(p.distKm * 10) / 10, foto: fotoPublica(p.foto), iniciais: p.iniciais || "", recente: Date.now() - (p.atualizadoMs || 0) < 20_000 });
 
 function criarMapa({ db, Timestamp }) {
   const COL = "promotores_online";
@@ -49,7 +51,7 @@ function criarMapa({ db, Timestamp }) {
   async function podeFicarOnline(uid) {
     const c = elegivel.get(uid); if (c && c.ate > Date.now()) return c.ok;
     const p = (await db.collection("profissionais").doc(uid).get()).data(), ok = !!p && p.status === "ativo" && !!p.treinamentoOk;
-    elegivel.set(uid, { ok, ate: Date.now() + MAPA.ELEGIVEL_MS }); return ok;
+    elegivel.set(uid, { ok, ate: Date.now() + MAPA.ELEGIVEL_MS, foto: ok ? fotoPublica(p.fotoGoogle) : "", iniciais: ok ? iniciaisDe(p.nome) : "" }); return ok;
   }
   /** Registra a posição. Devolve { gravado, motivo? }. `motivo: "nao-habilitado"` quando o cadastro ainda não está ativo/treinado. */
   async function posicao(uid, b) {
@@ -59,7 +61,7 @@ function criarMapa({ db, Timestamp }) {
     if (agora - (ultimo.get(uid) || 0) < MAPA.HEARTBEAT_MIN_MS) return { gravado: false, motivo: "muito-rapido" };
     if (!(await podeFicarOnline(uid))) return { gravado: false, motivo: "nao-habilitado" };
     ultimo.set(uid, agora);
-    await db.collection(COL).doc(uid).set({ uid, lat: c.lat, lng: c.lng, rumo: rumoValido(b?.rumo), precisaoM: prec, atualizadoMs: agora, expiraEm: Timestamp.fromMillis(agora + MAPA.EXPIRA_MS) });
+    await db.collection(COL).doc(uid).set({ uid, foto: elegivel.get(uid)?.foto || "", iniciais: elegivel.get(uid)?.iniciais || "", lat: c.lat, lng: c.lng, rumo: rumoValido(b?.rumo), precisaoM: prec, atualizadoMs: agora, expiraEm: Timestamp.fromMillis(agora + MAPA.EXPIRA_MS) });
     return { gravado: true };
   }
   async function offline(uid) { ultimo.delete(uid); snap = null; await db.collection(COL).doc(uid).delete(); }

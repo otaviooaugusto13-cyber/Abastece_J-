@@ -8,6 +8,7 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/fi
 import { auth, consultar } from "./firebase.js";
 import { RAIO, EVENTO_RAIO } from "./raio.js";
 import { criarMapaGoogle } from "./google-map.js";
+import { criarPinPromotor, atualizarStatusPin, PIN_W, PIN_H } from "./pin-promotor.js";
 import { GOOGLE_MAPS_KEY as CHAVE_GOOGLE, MAPA_PROVEDOR } from "./config.js";
 // Provedor: config.js (MAPA_PROVEDOR) ou, para diagnóstico, ?mapa=osm | ?mapa=google na URL. "google" usa a chave e, se o Google falhar ou recusar a chave,
 // cai sozinho no OpenStreetMap (a tela nunca fica sem mapa). "osm" ignora a chave (sem faturamento do Google).
@@ -22,29 +23,29 @@ const A_CADA_MS = 4000;   // 15 consultas/min (o servidor aceita 40)
 const CARRO = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M7 3.5h10a2 2 0 0 1 2 2V18a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18V5.5a2 2 0 0 1 2-2z" fill="#FFD13B" stroke="#1b1b1b" stroke-width="1.2"/><rect x="7" y="6" width="10" height="4" rx="1" fill="#1b1b1b" opacity=".75"/><rect x="7" y="14.5" width="10" height="3" rx="1" fill="#1b1b1b" opacity=".6"/></svg>';
 
 const el = (tag, cls, texto) => { const e = document.createElement(tag); if (cls) e.className = cls; if (texto != null) e.textContent = texto; return e; };
-const plural = (n) => (n === 1 ? "1 promotor online" : `${n} promotores online`);
+const plural = (n) => (n === 1 ? "1 prestador online" : `${n} prestadores online`);
 
 export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
     if (!raiz) return { parar() {} };
     raiz.textContent = "";
-    const topo = el("div", "mp-topo"), tit = el("div", "mp-tit"), conta = el("strong", "mp-conta", "Procurando promotores…"), sub = el("span", "muted small mp-sub");
-    conta.setAttribute("aria-live", "polite"); tit.append(el("span", "mp-ico", "🚗"), conta);
+    const topo = el("div", "mp-topo"), tit = el("div", "mp-tit"), conta = el("strong", "mp-conta", "Procurando prestadores…"), sub = el("span", "muted small mp-sub");
+    conta.setAttribute("aria-live", "polite"); tit.append(el("span", "mp-ico", "📍"), conta);
     const diag = el("span", "small mp-diag"); diag.hidden = true; diag.setAttribute("role", "status");   // motivo de o mapa estar no modo reserva/indisponível
     topo.append(tit, sub, diag);
     const avisarMapa = (t) => { diag.textContent = t || ""; diag.hidden = !t; };
-    const area = el("div", "mp-area"), mapaEl = el("div", "mp-mapa"), vazio = el("div", "mp-vazio"); mapaEl.setAttribute("role", "region"); mapaEl.setAttribute("aria-label", "Mapa dos promotores online por perto");
+    const area = el("div", "mp-area"), mapaEl = el("div", "mp-mapa"), vazio = el("div", "mp-vazio"); mapaEl.setAttribute("role", "region"); mapaEl.setAttribute("aria-label", "Mapa dos prestadores online por perto");
     const vazioTxt = el("p", "small"), vazioBtn = el("button", "btn btn-primary btn-sm", "Definir localização da loja"); vazioBtn.type = "button"; vazioBtn.hidden = true;
     vazioBtn.addEventListener("click", () => aoDefinirLocal?.()); vazio.append(vazioTxt, vazioBtn); vazio.hidden = true; area.append(mapaEl, vazio);
-    raiz.append(topo, area, el("p", "muted small mp-credito", "Posições aproximadas (cerca de 100 m) e sem identificação, por privacidade. Mapa © " + (GOOGLE_MAPS_KEY ? "Google" : "OpenStreetMap") + "."));
+    raiz.append(topo, area, el("p", "muted small mp-credito", "Posições aproximadas (cerca de 100 m), por privacidade. Só aparecem a foto de perfil e as iniciais, nunca o nome. Mapa © " + (GOOGLE_MAPS_KEY ? "Google" : "OpenStreetMap") + "."));
 
     let mp = null, usarGoogle = !!GOOGLE_MAPS_KEY, criando = null, ultima = null, timer = null, noAr = false, emVoo = false, falhaMapa = false, mapaSemLoja = false;   // mp = adaptador do mapa (Google ou OpenStreetMap)
 
     function texto(r) {
         const km = r.raioKm;
         sub.textContent = `Raio de atendimento: ${km} km`;
-        if (r.semLocalizacao) { conta.textContent = "Defina onde fica a sua loja"; vazioTxt.textContent = "Para ver os promotores por perto, informe a localização da sua loja (é a mesma usada no check-in)."; vazioBtn.hidden = !aoDefinirLocal; vazio.hidden = false; return; }
+        if (r.semLocalizacao) { conta.textContent = "Defina onde fica a sua loja"; vazioTxt.textContent = "Para ver os prestadores por perto, informe a localização da sua loja (é a mesma usada no check-in)."; vazioBtn.hidden = !aoDefinirLocal; vazio.hidden = false; return; }
         vazioBtn.hidden = true;
-        if (r.total === 0) { conta.textContent = `Nenhum promotor online em até ${km} km agora`; vazioTxt.textContent = "Seu pedido continua valendo: ele fica aberto e os promotores habilitados são avisados assim que entrarem online."; vazio.hidden = false; }
+        if (r.total === 0) { conta.textContent = `Nenhum prestador online em até ${km} km agora`; vazioTxt.textContent = "Seu pedido continua valendo: ele fica aberto e os prestadores habilitados são avisados assim que entrarem online."; vazio.hidden = false; }
         else { conta.textContent = `${plural(r.total)} em até ${km} km`; vazio.hidden = true; }
     }
     /** Espaço do mapa coberto pelo cartão do topo e pelo aviso de baixo, medido na tela. null = mapa fora da tela. */
@@ -64,7 +65,7 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
         const { DarkMap } = await import("./dark-map.js");   // sob demanda: se o arquivo não existir, só o mapa de reserva falha (falhaMapa) — o login e o painel não dependem dele
         const quadro = novoQuadro();
         document.querySelectorAll(".mapa-credito, .sm-rodape").forEach((e) => { e.textContent = e.textContent.replace("© Google", "© OpenStreetMap"); });   // se o Google caiu, o crédito volta a ser o certo
-        const dm = await DarkMap.create(quadro, { center: [loja.lat, loja.lng], zoom: 12, zoomControl: false, scrollWheelZoom: false, locateButton: false, attributionPosition: "bottomright", aoFalharTiles: () => avisarMapa("Os blocos do mapa não carregaram (internet fraca ou bloqueio de conteúdo). Os promotores continuam sendo contados acima.") });
+        const dm = await DarkMap.create(quadro, { center: [loja.lat, loja.lng], zoom: 12, zoomControl: false, scrollWheelZoom: false, locateButton: false, attributionPosition: "bottomright", aoFalharTiles: () => avisarMapa("Os blocos do mapa não carregaram (internet fraca ou bloqueio de conteúdo). Os prestadores continuam sendo contados acima.") });
         const L = dm.L, mapa = dm.map, pins = new Map(); let kmDesenhado = null, enquadrado = "";
         mapa.options.zoomSnap = 0.25;
         if (!semLoja) L.marker([loja.lat, loja.lng], { icon: L.divIcon({ className: "mp-loja", html: "<span>🏪</span>", iconSize: [34, 34], iconAnchor: [17, 17] }), keyboard: false, interactive: false, zIndexOffset: 500 }).addTo(mapa);
@@ -88,12 +89,13 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
                 const vivos = new Set();
                 for (const p of lista) {
                     vivos.add(p.pin); const pos = [p.lat, p.lng]; let m = pins.get(p.pin);
+                    const titulo = `Prestador a ${String(p.distKm).replace(".", ",")} km`;
                     if (!m) {
-                        const html = `<span class="mp-carro" style="transform:rotate(${p.rumo ?? 0}deg)">${CARRO}</span>`;
-                        m = L.marker(pos, { icon: L.divIcon({ className: "mp-pin", html, iconSize: [30, 30], iconAnchor: [15, 15] }), keyboard: false, title: `Promotor a ${String(p.distKm).replace(".", ",")} km` }).addTo(mapa); pins.set(p.pin, m);
+                        const no = criarPinPromotor({ foto: p.foto, iniciais: p.iniciais, recente: p.recente, titulo });
+                        m = L.marker(pos, { icon: L.divIcon({ className: "mp-pin-gota", html: no, iconSize: [PIN_W, PIN_H], iconAnchor: [PIN_W / 2, PIN_H] }), keyboard: false, title: titulo }).addTo(mapa); pins.set(p.pin, m);
                     } else {
                         m.setLatLng(pos);                                    // o CSS anima o deslocamento (transition em transform)
-                        const c = m.getElement()?.querySelector(".mp-carro"); if (c && p.rumo != null) c.style.transform = `rotate(${p.rumo}deg)`;
+                        atualizarStatusPin(m.getElement()?.querySelector(".pp-pin"), p.recente);
                     }
                 }
                 for (const [id, m] of pins) if (!vivos.has(id)) { m.remove(); pins.delete(id); }
@@ -116,7 +118,7 @@ export function montarMapaPromotores(raiz, { aoDefinirLocal } = {}) {
                 catch (e) { const m = MOTIVOS[e?.message] || "O Google Maps não carregou"; console.warn(`[mapa] ${m}. Usando o mapa de reserva:`, e?.message || e); usarGoogle = false; }   // sem rede/CSP/chave: cai para o OpenStreetMap
             }
             try { mp = await adaptadorLeaflet(loja, semLoja); mapaSemLoja = semLoja; }
-            catch (e) { console.error("[mapa] o mapa de reserva também falhou:", e?.message || e); falhaMapa = true; mapaEl.hidden = true; area.classList.add("mp-sem-mapa"); avisarMapa(`Mapa indisponível agora (${MOTIVOS[e?.message] || "falha ao carregar o mapa"}). A contagem de promotores continua valendo.`); }
+            catch (e) { console.error("[mapa] o mapa de reserva também falhou:", e?.message || e); falhaMapa = true; mapaEl.hidden = true; area.classList.add("mp-sem-mapa"); avisarMapa(`Mapa indisponível agora (${MOTIVOS[e?.message] || "falha ao carregar o mapa"}). A contagem de prestadores continua valendo.`); }
         })();
         await criando; criando = null;
         if (mp) setTimeout(() => mp?.invalidar(), 150);

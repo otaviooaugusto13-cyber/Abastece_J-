@@ -96,10 +96,10 @@ module.exports = {
   CANCELAMENTO_TARDIO_HORAS: 12,      // desistir/cancelar com menos de 12 h do início (ou depois dele) = "em cima da hora"
   MULTAS_CENTAVOS: { desistencia_tardia: 3000, falta_promotor: 5000, cancelamento_tardio_loja: 4000, falta_loja: 5000 },
   INFRACAO_ROTULO: {
-    desistencia_tardia: "Desistência de turno em cima da hora",
-    falta_promotor: "Falta injustificada em turno aceito",
-    cancelamento_tardio_loja: "Cancelamento de pedido em cima da hora",
-    falta_loja: "Falta da loja: o promotor chegou ao local e o serviço não foi realizado"
+    desistencia_tardia: "Cancelamento tardio pelo prestador (perda de prioridade)",
+    falta_promotor: "Ausência sem check-in (perda de prioridade)",
+    cancelamento_tardio_loja: "Cancelamento tardio pelo estabelecimento (taxa administrativa)",
+    falta_loja: "Ausência do estabelecimento: o prestador compareceu e o serviço não foi realizado"
   },
   INFRACAO_PAPEL: { desistencia_tardia: "promotor", falta_promotor: "promotor", cancelamento_tardio_loja: "loja", falta_loja: "loja" },
 
@@ -117,6 +117,18 @@ module.exports = {
     MAX_ABERTOS_POR_LOJA: 3,
     MAX_PUSH: 200
   },
+
+  // ---- Custódia (escrow), cancelamentos com estorno e repasse ----
+  // Todo pagamento da loja fica na conta Mercado Pago da PLATAFORMA; o líquido do prestador só é liberado quando o gerente da loja aprova o serviço.
+  CUSTODIA_LIBERA_EM_MS: 4_102_444_800_000,      // 2100-01-01: "carência infinita" do lançamento enquanto o serviço não foi aprovado (a aprovação o libera na hora)
+  CANCELAMENTO: {
+    // Valores INICIAIS (o Root os altera em PUT /root/cancelamento, sem deploy). Taxa de deslocamento = repassada ao prestador; taxa operacional = fica com a plataforma.
+    DESLOCAMENTO_CENTAVOS: inteiro(process.env.CANCEL_DESLOCAMENTO_CENTAVOS, 2000),
+    OPERACIONAL_BPS: inteiro(process.env.CANCEL_OPERACIONAL_BPS, 1000),        // 1000 bps = 10% do valor pago pela loja
+    BLOQUEIO_PRESTADOR_HORAS: inteiro(process.env.CANCEL_BLOQUEIO_HORAS, 24)  // perda temporária de prioridade (não recebe novas oportunidades) após cancelar um serviço já pago
+  },
+  // Repasse automático via API de Payouts do Mercado Pago (POST /v1/payouts). Desligado por padrão: sem a habilitação da conta no MP o repasse fica na fila do painel ADM (Pix manual).
+  MP_PAYOUT_ATIVO: ["1", "true", "sim"].includes(String(process.env.MP_PAYOUT_ATIVO || "").toLowerCase()),
 
   // ---- Segurança ----
   AUTH_RECENTE_SEG: 300,       // operações sensíveis exigem login nos últimos 5 min

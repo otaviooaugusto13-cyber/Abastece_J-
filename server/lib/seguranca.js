@@ -93,6 +93,15 @@ function criarLimitador() {
 
 // ---------- Perfis (uma conta Google pode ter mais de um) ----------
 const PERFIS = ["loja", "promotor", "admin"];
+
+// ---------- Conta ROOT (dona da plataforma) ----------
+// O e-mail abaixo é reconhecido como Root pelo SERVIDOR (claim assinada do Google: `email` + `email_verified`), sem depender de um segundo login nem de
+// a custom claim `is_root` já ter sido gravada. ROOT_EMAILS (variável de ambiente, separada por vírgula) acrescenta outras contas.
+// Nunca vem do navegador: o e-mail sai do ID token verificado e só vale com e-mail confirmado.
+const ROOT_EMAILS_PADRAO = Object.freeze(["praticamentelideranca@gmail.com"]);
+const emailsRoot = (env = process.env) => [...new Set([...ROOT_EMAILS_PADRAO, ...String(env.ROOT_EMAILS || "").split(/[,;\s]+/)].map((e) => e.trim().toLowerCase()).filter(Boolean))];
+/** true se o token (ou usuário do Auth) é de uma conta Root: e-mail confirmado na lista, ou a claim is_root já gravada. */
+const ehRoot = (u, env = process.env) => !!u && (u.is_root === true || (u.email_verified === true || u.emailVerified === true) && emailsRoot(env).includes(String(u.email || "").trim().toLowerCase()));
 /**
  * Perfis a que a conta TEM DIREITO segundo as custom claims (só o servidor as escreve).
  * `role` é o perfil ATIVO (é ele que as regras do Firestore e o RBAC leem); `perfis` guarda todos os que a conta possui,
@@ -115,6 +124,7 @@ function criarAuth({ admin, db, FieldValue, modoTeste = false }) {
       const u = await admin.auth().verifyIdToken(h.slice(7), checarRevogacao);   // checkRevoked = true (padrão): consulta o Auth a cada chamada
       const teste = modoTeste && u.teste === true;
       if (!teste && u.email_verified !== true && u.firebase?.sign_in_provider !== "custom") throw new Error("email nao verificado");
+      if (!teste && u.email_verified === true && emailsRoot().includes(String(u.email || "").trim().toLowerCase())) { u.is_root = true; u.admin = true; u.perfis = [...new Set([...(Array.isArray(u.perfis) ? u.perfis : []), "admin"])]; }   // Root por e-mail verificado: vale já neste token
       return u;
     } catch { throw new Falha(401, "sessão inválida ou expirada", "sessao-invalida"); }
   }
@@ -128,6 +138,7 @@ function criarAuth({ admin, db, FieldValue, modoTeste = false }) {
   const construir = (permitirBanido) => (...papeis) => async (req, res, next) => {
     try {
       const u = await autenticar(req);
+      if (u.is_root === true && papeis.includes("admin") && u.role !== "admin") u.role = "admin";   // Root usa o painel ADM mesmo com outro perfil ativo (loja/promotor)
       if (papeis.length && !papeis.includes(u.role)) throw new Falha(403, "Você não tem permissão para esta ação.", "sem-permissao");
       if (u.banido === true && !permitirBanido) throw new Falha(403, "Conta bloqueada permanentemente por advertências. Veja o motivo na tela inicial.", "conta-banida");
       if (u.role === "admin" && C.ADMIN_EXIGE_MFA && !u.firebase?.sign_in_second_factor) throw new Falha(403, "Administradores precisam de verificação em duas etapas.", "mfa-obrigatorio");
@@ -154,7 +165,9 @@ function criarAuth({ admin, db, FieldValue, modoTeste = false }) {
    * Único ponto que concede/troca papéis. O cliente precisa renovar o token depois (getIdToken(true)).
    */
   async function definirPapel(uid, role, { perfis: conhecidos = [], ...extra } = {}) {
-    const atual = await claimsDe(uid), tem = new Set([...perfisDasClaims(atual), ...conhecidos.filter((p) => PERFIS.includes(p)), role]);
+    const atual = await claimsDe(uid);
+    if (extra.is_root === true) extra = { admin: true, ...extra };
+    const tem = new Set([...perfisDasClaims(atual), ...conhecidos.filter((p) => PERFIS.includes(p)), role]);
     await admin.auth().setCustomUserClaims(uid, { ...atual, role, perfis: PERFIS.filter((p) => tem.has(p)), ...extra });
   }
   return { autenticar, autenticarLeve, exigir, exigirMesmoBanido, exigirRecente, auditar, definirPapel, claimsDe };
@@ -172,4 +185,4 @@ function tratadorErros(err, req, res, _next) {
   res.status(500).json({ erro: "erro interno", codigo: "interno" });
 }
 
-module.exports = { PERFIS, perfisDasClaims, cabecalhos, semCache, origensPermitidas, protecaoCsrf, opcoesCors, criarLimitador, criarAuth, envelope, tratadorErros };
+module.exports = { PERFIS, ROOT_EMAILS_PADRAO, emailsRoot, ehRoot, perfisDasClaims, cabecalhos, semCache, origensPermitidas, protecaoCsrf, opcoesCors, criarLimitador, criarAuth, envelope, tratadorErros };

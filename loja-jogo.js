@@ -29,7 +29,7 @@ const SHEETS = `
   <div class="bonus-opcoes" role="radiogroup" aria-label="Bônus">${BONUS_RUPTURA_CENTAVOS.map((b, i) => `<label><input type="radio" name="rp-b" value="${b}" ${i === 1 ? "checked" : ""}>+ ${brl(b)}</label>`).join("")}</div>
   <div class="field"><label for="rp-obs">Observação (opcional)</label><input id="rp-obs" type="text" maxlength="200" placeholder="Ex: cerveja e refrigerante zerados"></div>
   <div class="split-card"><div class="linha"><span>Serviço (diária)</span><strong id="rp-v">—</strong></div><div class="linha"><span>Bônus</span><strong id="rp-b">—</strong></div><div class="linha total"><span>Você paga</span><strong id="rp-t">—</strong></div></div>
-  <p class="muted small mt">O chamado expira em 30 minutos se ninguém aceitar (sem multa). Pagamento só depois do serviço.</p>
+  <p class="muted small mt">O chamado expira em 30 minutos se ninguém aceitar (sem custo). O pagamento é feito quando um prestador aceita e fica em custódia até você aprovar o serviço.</p>
   <p class="msg-erro" id="rp-erro" role="alert"></p>
   <button class="btn btn-primary mt" id="rp-enviar">🚨 Disparar chamado</button>
 </div></div>
@@ -50,7 +50,7 @@ export function iniciar(ctx) { C = ctx; if (!$("sheet-local")) document.body.ins
 // ---------- reputação da loja ----------
 export function pintarReputacao(r) {
     const el = $("rep-loja-home"); if (!el || !r) return;
-    el.innerHTML = `<div class="vidas-linha"><div><b>Reputação da loja</b><div class="vidas-txt">Cancelar em cima da hora ou faltar gera advertência e multa. Com 3, a conta é bloqueada.</div></div><div style="text-align:right">${coracoes(r.vidas, r.vidasMax)}<div class="vidas-txt"><b>${r.vidas}</b> de ${r.vidasMax}</div></div></div>`;
+    el.innerHTML = `<div class="vidas-linha"><div><b>Reputação da loja</b><div class="vidas-txt">Cancelar em cima da hora ou não receber o prestador pode gerar estorno parcial (taxa de deslocamento e taxa operacional), conforme os Termos de Uso.</div></div><div style="text-align:right">${coracoes(r.vidas, r.vidasMax)}<div class="vidas-txt"><b>${r.vidas}</b> de ${r.vidasMax}</div></div></div>`;
     $("rl-corpo").innerHTML = `<div class="glass-card"><div class="vidas-linha"><h4>Vidas</h4>${coracoes(r.vidas, r.vidasMax)}</div><div class="mt">${listaInfracoes(r.infracoes)}</div></div>`;
 }
 

@@ -5,6 +5,7 @@
 const crypto = require("crypto");
 const { Falha } = require("./erros");
 const { criarAuditoria } = require("./ti/auditoria");
+const Seg = require("./seguranca");
 
 function criarRoot({ db, admin, FieldValue, Timestamp, auth }) {
   const auditoria = criarAuditoria({ db, FieldValue, Timestamp, colecao: "root_auditoria", cadeia: "root_auditoria_cadeia" });
@@ -15,7 +16,7 @@ function criarRoot({ db, admin, FieldValue, Timestamp, auth }) {
 
   const marcarReq = (req, res, next) => { req.reqId = crypto.randomBytes(6).toString("hex"); res.setHeader?.("X-Request-Id", req.reqId); next(); };
   const soRoot = async (req, res, next) => {
-    if (req.usuario?.is_root === true) return next();
+    if (Seg.ehRoot(req.usuario)) { req.usuario.is_root = true; return next(); }   // claim gravada OU e-mail Root verificado (sem exigir um segundo login)
     await auditoria.registrar(atorDe(req), { acao: "root.acesso.negado", resultado: "negado", resumo: "Administrador sem a flag is_root tentou usar o painel Root." });
     next(new Falha(403, "Apenas o administrador Root pode alterar estes parâmetros.", "sem-root"));
   };
@@ -41,22 +42,30 @@ function criarRoot({ db, admin, FieldValue, Timestamp, auth }) {
   }
 
   /**
-   * Promove a conta (JÁ admin, e-mail verificado) a Root, no start do servidor, via ROOT_BOOTSTRAP_EMAIL. Idempotente; nunca lança.
-   * Depois do 1º sucesso remova a variável do ambiente. A pessoa precisa sair e entrar de novo para o token receber a claim.
+   * Grava as claims Root no start do servidor, para as Regras do Firestore e o painel enxergarem a conta mesmo antes de ela entrar de novo.
+   * Contas promovidas: as de Seg.emailsRoot() (e-mail fixo da plataforma + ROOT_EMAILS) e as de ROOT_BOOTSTRAP_EMAIL (legado).
+   * Para as contas da lista Root o papel admin é concedido junto (o Root é o topo da hierarquia: não precisa de ADMIN_BOOTSTRAP_EMAIL antes).
+   * Idempotente; nunca lança. Contas inexistentes são ignoradas (o servidor também as reconhece pelo e-mail, no login — ver lib/seguranca.js).
+   * Conta de TI ou de marca nunca é convertida.
    */
+  const naoExiste = (e) => e?.code === "auth/user-not-found" || /not.?found/i.test(String(e?.message || ""));
   async function bootstrap(env = process.env) {
-    const emails = [...new Set(String(env.ROOT_BOOTSTRAP_EMAIL || "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))], saida = [];
+    const fixos = Seg.emailsRoot(env);
+    const legado = String(env.ROOT_BOOTSTRAP_EMAIL || "").split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
+    const emails = [...new Set([...legado, ...fixos])], saida = [];
     for (const email of emails) {
       try {
         const u = await admin.auth().getUserByEmail(email), c = u.customClaims || {};
         if (u.emailVerified === false) { saida.push({ email, feito: false, motivo: "email-nao-verificado" }); console.warn(`⚠️  Root: ${email} tem e-mail não verificado; não foi promovido.`); continue; }
-        if (!(c.admin === true || c.role === "admin" || (Array.isArray(c.perfis) && c.perfis.includes("admin")))) { saida.push({ email, feito: false, motivo: "nao-e-admin" }); console.warn(`⚠️  Root: ${email} ainda não é administrador (use ADMIN_BOOTSTRAP_EMAIL primeiro).`); continue; }
-        if (c.is_root === true) { saida.push({ email, feito: false, motivo: "ja-e-root" }); continue; }
-        await admin.auth().setCustomUserClaims(u.uid, { ...c, is_root: true });
-        await auditoria.registrar({ uid: "sistema", nome: "Bootstrap (variável de ambiente)", email: "", nivel: "root", ip: "", ua: "", rota: "start", reqId: "" }, { acao: "root.conceder", alvoTipo: "usuario", alvoId: u.uid, resumo: `Flag is_root concedida a ${email}` });
+        if (!fixos.includes(email) && c.admin !== true && c.role !== "admin") { saida.push({ email, feito: false, motivo: "nao-e-admin" }); console.warn(`⚠️  Root: ${email} não é admin (ROOT_BOOTSTRAP_EMAIL só eleva admins).`); continue; }
+        if (c.role === "ti" || c.role === "marca") { saida.push({ email, feito: false, motivo: `conta-${c.role}` }); console.warn(`⚠️  Root: ${email} é conta de ${c.role}; use outra conta Google.`); continue; }
+        if (c.is_root === true && c.admin === true && Array.isArray(c.perfis) && c.perfis.includes("admin")) { saida.push({ email, feito: false, motivo: "ja-e-root" }); continue; }
+        const perfis = [...new Set([...(Array.isArray(c.perfis) ? c.perfis : []), "admin"])];
+        await admin.auth().setCustomUserClaims(u.uid, { ...c, admin: true, is_root: true, perfis, role: c.role || "admin" });
+        await auditoria.registrar({ uid: "sistema", nome: "Bootstrap (e-mail Root)", email: "", nivel: "root", ip: "", ua: "", rota: "start", reqId: "" }, { acao: "root.conceder", alvoTipo: "usuario", alvoId: u.uid, resumo: `Flag is_root + admin concedidas a ${email}` });
         saida.push({ email, feito: true, uid: u.uid });
-        console.log(`✅ Root: ${email} agora é Root. Peça para sair e entrar de novo; depois REMOVA ROOT_BOOTSTRAP_EMAIL do ambiente.`);
-      } catch (e) { saida.push({ email, feito: false, motivo: "erro" }); console.error(`⚠️  Root: falha ao promover ${email}: ${e.code || e.message}`); }
+        console.log(`✅ Root: ${email} agora é Root (admin + is_root).`);
+      } catch (e) { saida.push({ email, feito: false, motivo: naoExiste(e) ? "conta-inexistente" : "erro" }); if (!naoExiste(e)) console.error(`⚠️  Root: falha ao promover ${email}: ${e.code || e.message}`); }
     }
     return saida;
   }

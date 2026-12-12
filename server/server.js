@@ -7,6 +7,7 @@
 //   rotas/categorias.js   habilitação por categoria (vídeo + timer + questionário 100%)
 //   rotas/pedidos.js      pedidos, aceite (com todas as travas), cancelar, desistir, avaliar, cartão
 //   rotas/pagamentos.js   checkout (conta da plataforma), webhook assinado, confirmação
+//   rotas/custodia.js     aprovação do gerente (libera o repasse), regras de cancelamento do Root e avaliações com moderação — ver CUSTODIA-ESCROW.md
 //   rotas/nota.js         comprovante de serviço (layout DANFE simplificado, sem valor fiscal) + verificação pública — ver NOTA-COMPROVANTE.md
 //   rotas/carteira.js     carteira digital, saque, extrato e CSV (profissional e loja)
 //   rotas/taxas.js        taxas e regras de turno editáveis pelo admin (GET /config/taxas público, PUT /admin/taxas)
@@ -46,6 +47,8 @@ const { criarTickets } = require("./lib/suporte-tickets");
 const { criarCategorias } = require("./lib/categorias");
 const { criarTI } = require("./lib/ti");
 const { criarDespacho } = require("./lib/ti/despacho");
+const { criarCancelamento } = require("./lib/cancelamento");
+const { criarRepasse } = require("./lib/repasse");
 const { criarBootstrapAdmin } = require("./lib/bootstrap-admin");
 const { criarAuthProxy } = require("./lib/auth-proxy");
 const { criarArmazenamento } = require("./lib/armazenamento");
@@ -114,6 +117,8 @@ async function mp(caminho, init = {}, token = MP_ACCESS_TOKEN) {
 const auth = Seg.criarAuth({ admin, db, FieldValue, modoTeste: MODO_TESTE });
 const limitador = Seg.criarLimitador(), { limitar } = limitador;
 const carteira = criarCarteira({ db, FieldValue, Timestamp });
+const cancelamento = criarCancelamento({ db, FieldValue, C });        // regras de estorno por cancelamento (configuracoes/cancelamento, editável pelo Root)
+const repasse = criarRepasse({ db, FieldValue, mp, Cripto, carteira, C });   // repasse ao prestador (API de Payouts do MP; sem habilitação cai na fila manual do ADM)
 const treinamento = criarTreinamento({ db, FieldValue, Timestamp, admin });
 const categorias = criarCategorias({ db, FieldValue });
 const habilitacao = criarHabilitacao({ db, treinamento, categorias });
@@ -129,7 +134,7 @@ const reputacao = criarReputacao({ db, admin, FieldValue, Timestamp, auth, carte
 const armazenamento = criarArmazenamento({ admin, nomeBucket: process.env.FIREBASE_STORAGE_BUCKET || "" });   // bucket PRIVADO (currículos em PDF); sem a variável, só o upload fica indisponível
 const vagas = criarVagas({ db, FieldValue, Timestamp, V, C, Cripto, Falha, armazenamento: () => ctx.armazenamento });   // Mural de Vagas (getter: os testes trocam o armazenamento)
 const ctx = {
-  db, admin, express, FieldValue, Timestamp, S, C, V, G, Cripto, Falha, auth, perfisDasClaims: Seg.perfisDasClaims, PERFIS: Seg.PERFIS, limitar, carteira, treinamento, categorias, habilitacao, taxas, operacao, mapa, root, suporte, tickets, mp, ti, despacho, reputacao, armazenamento, vagas,
+  db, admin, express, FieldValue, Timestamp, S, C, V, G, Cripto, Falha, auth, perfisDasClaims: Seg.perfisDasClaims, ehRoot: Seg.ehRoot, PERFIS: Seg.PERFIS, limitar, carteira, cancelamento, repasse, treinamento, categorias, habilitacao, taxas, operacao, mapa, root, suporte, tickets, mp, ti, despacho, reputacao, armazenamento, vagas,
   envelope: Seg.envelope, MODO_TESTE, MP_PUBLIC_KEY, MP_ACCESS_TOKEN, MP_WEBHOOK_SECRET, CRON_SECRET, APP_URL, getBaseUrl, urlPublicaHttps,
   __reset: () => { limitador._baldes.clear(); ti.limparCaches(); mapa.limparCache(); },   // uso exclusivo dos testes
   hojeSP: V.hojeSP, reais: (c) => Number((c / 100).toFixed(2)),
@@ -152,7 +157,7 @@ app.use(/^\/(saude|cadastro|perfil|habilitacao|habilitacoes|sessao|treinamento|c
 
 app.get("/saude", (req, res) => res.json({ ok: true }));
 
-for (const rota of ["conta", "treinamento", "categorias", "pedidos", "pagamentos", "nota", "carteira", "taxas", "root", "mapa", "admin", "suporte", "ti", "execucao", "ruptura", "reputacao", "b2b", "vagas", "documento", "teste"]) require(`./rotas/${rota}`)(app, ctx);
+for (const rota of ["conta", "treinamento", "categorias", "pedidos", "pagamentos", "custodia", "nota", "carteira", "taxas", "root", "mapa", "admin", "suporte", "ti", "execucao", "ruptura", "reputacao", "b2b", "vagas", "documento", "teste"]) require(`./rotas/${rota}`)(app, ctx);
 ctx.cs = require("./lib/cs/rotas")(app, { ...ctx, Img: require("./lib/imagem") });   // CS & B2B (compilado de ../cs/*.ts); depois de pedidos/b2b: usa ctx.exigirCartao, localDaLoja, marcaDoPedido
 
 

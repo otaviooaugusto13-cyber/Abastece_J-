@@ -1,48 +1,71 @@
-// Transparência financeira do PROMOTOR: quadro "quanto você recebe" (mostrado ANTES do botão de aceitar) e aviso do vínculo com o Mercado Pago.
-// Só exibição: os números vêm de core.js (espelho exato de server/split.js). Quem calcula e credita de verdade é o servidor.
-import { calcularDiaria, brl, esc, pctBps, fmtDataHora } from "./core.js";
-import { LIBERACAO_DIAS, MP_OAUTH_VALIDADE_MESES, MP_TAXAS_BPS, NIVEIS } from "./config.js";
+// Transparência financeira do PRESTADOR: quadro "Quanto você recebe".
+// Só exibição: os números vêm de core.js (espelho exato de server/split.js) e, depois do pagamento da loja, do próprio servidor (valor líquido exato).
+//
+// ANTES do pagamento (pagamentoStatus "pending"): só ESTIMATIVA, alinhada ao pior cenário (cartão) — o destaque e a tabela usam o MESMO número, sem diferença de centavos.
+//   A tabela mostra valor bruto, dedução estimada do meio de pagamento, taxa de intermediação e líquido estimado; o detalhamento interno da plataforma (percentual por nível etc.)
+//   fica para o comprovante do serviço confirmado.
+// DEPOIS do pagamento ("paid"): identifica o meio que a loja usou (pix | credit_card), esconde a coluna do outro, tira o "a partir de" e mostra o líquido EXATO.
+import { calcularDiaria, brl, esc, pctBps } from "./core.js";
+import { LIBERACAO_DIAS, MP_TAXAS_BPS } from "./config.js";
 
-const pctTxt = (n) => `${String(Math.round(n * 100) / 100).replace(".", ",")}%`;
-const nome = (id) => NIVEIS.find((n) => n.id === id)?.nome || "Bronze";
+const ROTULO_METODO = { pix: "Pix", credit_card: "Cartão de crédito à vista" };
+const PRAZO = `Depois do check-out validado (QR Code + foto da gôndola) e da <strong>aprovação do serviço pelo gerente do estabelecimento</strong>, o repasse líquido é enviado à chave Pix ou conta bancária que você cadastrou.`;
+
+/** "pix" | "cartao" para o cálculo; null se o meio usado não é um dos dois (a tela cai no cenário conservador). */
+const meioCalculo = (m) => (m === "pix" ? "pix" : m === "credit_card" ? "cartao" : null);
 
 /**
- * HTML do detalhamento de uma oferta. `o` = { nivelId, semTaxa, bonusCentavos, liberacaoDias, restantesSemTaxa }.
- * A loja escolhe Pix ou cartão só no pagamento, então mostramos os DOIS cenários e destacamos o piso (estimativa conservadora de 5%).
+ * HTML do quadro. `o` = { nivelId, semTaxa, bonusCentavos, restantesSemTaxa, valorCentavos, pagamentoStatus, pagamentoMetodo, valorPromotorCentavos, taxaMpCentavos, comissaoCentavos }.
  */
-export function detalheFinanceiro({ nivelId = "bronze", semTaxa = false, bonusCentavos = 0, liberacaoDias = LIBERACAO_DIAS, restantesSemTaxa = 0, valorCentavos } = {}) {
-    const pix = calcularDiaria(nivelId, bonusCentavos, { meio: "pix", semTaxa, valorCentavos }), cartao = calcularDiaria(nivelId, bonusCentavos, { meio: "cartao", semTaxa, valorCentavos }), piso = calcularDiaria(nivelId, bonusCentavos, { meio: "indefinido", semTaxa, valorCentavos });
-    const rotPlat = semTaxa ? `Taxa da plataforma (Abastece Já) · 0% — turno promocional` : `Taxa da plataforma (Abastece Já) · ${pctTxt(pix.pct)} (${esc(nome(nivelId))})`;
-    const l = (rot, a, b, cls = "") => `<tr class="${cls}"><th scope="row">${rot}</th><td>${a}</td><td>${b}</td></tr>`;
-    return `<div class="card flat mb fin-oferta" id="fin-oferta">
+export function detalheFinanceiro({ nivelId = "bronze", semTaxa = false, bonusCentavos = 0, restantesSemTaxa = 0, valorCentavos, pagamentoStatus = "pending", pagamentoMetodo = null, valorPromotorCentavos = null, taxaMpCentavos = null, comissaoCentavos = null } = {}) {
+    const pago = pagamentoStatus === "paid", meio = pago ? meioCalculo(pagamentoMetodo) : null;
+    const linha = (rot, v, cls = "") => `<tr class="${cls}"><th scope="row">${rot}</th><td>${v}</td></tr>`;
+    const promo = semTaxa ? `<p class="small muted mt">🎉 Este é um dos seus ${restantesSemTaxa > 0 ? `${restantesSemTaxa} turnos` : "primeiros turnos"} com taxa de intermediação zero.</p>` : "";
+
+    if (pago) {
+        // Valor EXATO: o servidor gravou o líquido e as taxas reais do pagamento confirmado. Sem "a partir de", sem coluna do meio não usado.
+        const calc = calcularDiaria(nivelId, bonusCentavos, { meio: meio || "indefinido", semTaxa, valorCentavos });
+        const liquido = Number.isInteger(valorPromotorCentavos) ? valorPromotorCentavos : calc.promotor;
+        const taxaMp = Number.isInteger(taxaMpCentavos) ? taxaMpCentavos : calc.taxaMp, comissao = Number.isInteger(comissaoCentavos) ? comissaoCentavos : calc.comissao;
+        const rotMeio = ROTULO_METODO[pagamentoMetodo] || "Mercado Pago";
+        return `<div class="card flat mb fin-oferta" id="fin-oferta" data-pagamento="paid" data-metodo="${esc(pagamentoMetodo || "")}">
         <h4 class="highlight mb">Quanto você recebe</h4>
-        <p class="fin-destaque"><span>Valor líquido a receber</span><strong>a partir de ${brl(piso.promotor)}</strong><small>${brl(cartao.promotor)} no cartão · ${brl(pix.promotor)} no Pix</small></p>
+        <p class="fin-destaque"><span>Repasse líquido</span><strong>${brl(liquido)}</strong><small>Pagamento do estabelecimento confirmado · ${esc(rotMeio)}</small></p>
         <table class="fin-tab">
-            <thead><tr><th scope="col"></th><th scope="col">Pix</th><th scope="col">Cartão à vista</th></tr></thead>
+            <thead><tr><th scope="col"></th><th scope="col">${esc(rotMeio)}</th></tr></thead>
             <tbody>
-                ${l("Valor bruto da diária", brl(pix.valor), brl(cartao.valor))}
-                ${l(`Taxa do Mercado Pago <small>(${pctBps(MP_TAXAS_BPS.pix)} no Pix · ${pctBps(MP_TAXAS_BPS.cartao)} no cartão)</small>`, `− ${brl(pix.taxaMp)}`, `− ${brl(cartao.taxaMp)}`, "neg")}
-                ${l(`${rotPlat} <small>sobre o que sobra após o Mercado Pago</small>`, `− ${brl(pix.comissao)}`, `− ${brl(cartao.comissao)}`, "neg")}
-                ${pix.bonus ? l("Bônus de urgência (100% seu)", `+ ${brl(pix.bonus)}`, `+ ${brl(cartao.bonus)}`) : ""}
-                ${l("Valor líquido a receber", brl(pix.promotor), brl(cartao.promotor), "total")}
+                ${linha("Valor bruto da oportunidade", brl(calc.valor))}
+                ${linha("Taxa do meio de pagamento", `− ${brl(taxaMp)}`, "neg")}
+                ${linha("Taxa de intermediação da plataforma", `− ${brl(comissao)}`, "neg")}
+                ${calc.bonus ? linha("Bônus de urgência", `+ ${brl(calc.bonus)}`) : ""}
+                ${linha("Repasse líquido", brl(liquido), "total")}
             </tbody>
-        </table>
-        ${semTaxa ? `<p class="small muted mt">🎉 Este é um dos seus ${restantesSemTaxa > 0 ? `${restantesSemTaxa} turnos` : "primeiros turnos"} com taxa zero da plataforma.</p>` : ""}
-        <p class="small muted mt"><strong>Prazo de repasse:</strong> depois do check-out validado (QR Code + foto da gôndola) e do pagamento da loja, o líquido é creditado automaticamente na sua carteira e fica disponível para saque por Pix após ${liberacaoDias} dia(s) de carência. A loja escolhe Pix ou cartão no pagamento; a estimativa de 5% cobre o pior caso.</p>
+        </table>${promo}
+        <p class="small muted mt"><strong>Como o repasse acontece:</strong> o valor já está em custódia na plataforma. ${PRAZO}</p>
+    </div>`;
+    }
+
+    // Antes do pagamento: estimativa pelo pior cenário (cartão). Destaque e tabela usam o mesmo objeto → mesmos centavos.
+    const e = calcularDiaria(nivelId, bonusCentavos, { meio: "cartao", semTaxa, valorCentavos });
+    return `<div class="card flat mb fin-oferta" id="fin-oferta" data-pagamento="pending">
+        <h4 class="highlight mb">Quanto você recebe</h4>
+        <p class="fin-destaque"><span>Valor estimado</span><strong>até ${brl(e.promotor)}</strong><small>Sujeito às taxas do meio de pagamento escolhido pelo estabelecimento contratante</small></p>
+        <table class="fin-tab">
+            <thead><tr><th scope="col"></th><th scope="col">Estimativa</th></tr></thead>
+            <tbody>
+                ${linha("Valor bruto da oportunidade", brl(e.valor))}
+                ${linha(`Taxa do meio de pagamento <small>(estimada em até ${pctBps(MP_TAXAS_BPS.cartao)}; no Pix é menor)</small>`, `− ${brl(e.taxaMp)}`, "neg")}
+                ${linha("Taxa de intermediação da plataforma", `− ${brl(e.comissao)}`, "neg")}
+                ${e.bonus ? linha("Bônus de urgência", `+ ${brl(e.bonus)}`) : ""}
+                ${linha("Valor líquido estimado (até)", brl(e.promotor), "total")}
+            </tbody>
+        </table>${promo}
+        <p class="small muted mt">Esta é uma estimativa pelo cenário de maior taxa. Quando o estabelecimento pagar, mostramos aqui o <strong>repasse líquido exato</strong>, conforme o meio usado (Pix ou cartão). ${PRAZO}</p>
     </div>`;
 }
 
-/**
- * Aviso do vínculo OAuth com o Mercado Pago. `vinculo` = { status: "ativo" | "expirado" | "revogado", expiraEm: Timestamp | ISO | ms } ou nada (nunca vinculou).
- * O token vale ${MP_OAUTH_VALIDADE_MESES} meses: avisa 30 dias antes e mostra "vencido" depois. Devolve { html, nivel: "ok" | "aviso" | "erro" }.
- */
-export function avisoMercadoPago(vinculo, agora = Date.now()) {
-    const ms = (v) => (v?.toMillis ? v.toMillis() : v?.seconds ? v.seconds * 1000 : v ? Date.parse(v) || Number(v) || 0 : 0);
-    const exp = ms(vinculo?.expiraEm), dias = exp ? Math.ceil((exp - agora) / 86_400_000) : null;
-    const btn = (t) => `<button type="button" class="btn btn-ghost btn-sm mt" data-mp-vincular>${t}</button>`;
-    const base = `Para receber a divisão (split) <strong>automaticamente na sua conta</strong>, é preciso vincular sua conta do Mercado Pago por autorização (OAuth). O vínculo vale ${MP_OAUTH_VALIDADE_MESES} meses e precisa ser renovado.`;
-    if (!vinculo || !vinculo.status || vinculo.status === "revogado") return { nivel: "aviso", html: `<div class="banner mb"><span class="ico">🔗</span><div><strong>Vincule sua conta do Mercado Pago</strong><br><span class="muted small">${base} Enquanto isso, seus ganhos ficam na carteira da plataforma e são sacados por Pix.</span><br>${btn("Vincular Mercado Pago")}</div></div>` };
-    if (vinculo.status === "expirado" || (exp && dias <= 0)) return { nivel: "erro", html: `<div class="banner red mb"><span class="ico">⚠️</span><div><strong>Vínculo com o Mercado Pago vencido</strong><br><span class="muted small">A autorização expirou${exp ? ` em ${fmtDataHora(exp)}` : ""}. Renove para voltar a receber o split automático; até lá o valor fica na carteira e é sacado por Pix.</span><br>${btn("Renovar vínculo")}</div></div>` };
-    if (exp && dias <= 30) return { nivel: "aviso", html: `<div class="banner mb"><span class="ico">⏳</span><div><strong>Seu vínculo com o Mercado Pago vence em ${dias} dia(s)</strong><br><span class="muted small">Renove antes de ${fmtDataHora(exp)} para não interromper o split automático.</span><br>${btn("Renovar agora")}</div></div>` };
-    return { nivel: "ok", html: `<div class="banner mb"><span class="ico">✅</span><div><strong>Mercado Pago vinculado</strong><br><span class="muted small">Split automático ativo${exp ? ` · autorização válida até ${fmtDataHora(exp)}` : ""}. Avisamos 30 dias antes do vencimento (validade de ${MP_OAUTH_VALIDADE_MESES} meses).</span></div></div>` };
+/** Linha curta para cartões de agenda/carteira. Estimativa só com "até"; repasse exato só com pagamento confirmado. */
+export function textoRecebimento(t, estimativaCentavos) {
+    if (t?.pagamentoStatus === "paid" && Number.isInteger(t.valorPromotorCentavos)) return `Repasse líquido de ${brl(t.valorPromotorCentavos)}`;
+    return `Receba até ${brl(estimativaCentavos)} (sujeito às taxas do meio de pagamento)`;
 }

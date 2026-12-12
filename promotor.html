@@ -159,9 +159,8 @@
 
     <!-- CARTEIRA -->
     <section id="tab-carteira" class="tab-content">
-        <div class="page-head"><div><h2>Carteira</h2><p>Seus ganhos na plataforma.</p></div><button class="btn btn-ghost btn-sm" id="btn-csv">⬇ CSV</button></div>
+        <div class="page-head"><div><h2>Carteira</h2><p>Seus repasses por serviço.</p></div><button class="btn btn-ghost btn-sm" id="btn-csv">⬇ CSV</button></div>
 
-        <div id="aviso-mp" role="status"></div>
         <div class="stats mb">
             <div class="stat hero"><span>Disponível para saque</span><h3 id="c-disponivel">R$ 0,00</h3></div>
             <div class="stat"><span>Em carência</span><h3 id="c-pendente">R$ 0,00</h3></div>
@@ -217,7 +216,7 @@
             <button class="menu-item" data-ir="tab-vagas"><span class="ico">💼</span><span>Mural de vagas<br><small class="muted">Vagas de empresas parceiras</small></span><span class="seta">›</span></button>
             <button class="menu-item" data-ir="tab-divulgacao"><span class="ico">📄</span><span>Divulgação e currículo<br><small class="muted">Autorização e PDF do currículo</small></span><span class="seta">›</span></button>
             <button class="menu-item" data-abrir="sheet-perfil"><span class="ico">👤</span><span>Meus dados</span><span class="seta">›</span></button>
-            <button class="menu-item" data-abrir="sheet-pix"><span class="ico">💠</span><span>Chave Pix</span><span class="seta">›</span></button>
+            <button class="menu-item" data-abrir="sheet-pix"><span class="ico">💠</span><span>Dados de recebimento (Pix ou conta)</span><span class="seta">›</span></button>
             <button class="menu-item" data-abrir="sheet-prefs"><span class="ico">⚙️</span><span>Preferências de turno</span><span class="seta">›</span></button>
             <button class="menu-item" data-abrir="sheet-indicar"><span class="ico">🎁</span><span>Convidar amigos</span><span class="seta">›</span></button>
             <button class="menu-item" data-abrir="sheet-notif"><span class="ico">🔔</span><span>Notificações</span><span class="seta">›</span></button>
@@ -345,11 +344,29 @@
 </div></div>
 
 <div id="sheet-pix" class="app-overlay" aria-hidden="true"><div class="sheet"><div class="grab"></div>
-    <div class="sub-head"><h2>Chave Pix</h2><button class="icon-btn" data-fechar="sheet-pix" aria-label="Fechar">✕</button></div>
-    <p class="muted small mb">É para esta chave que enviamos seus saques. Por segurança, depois de trocar a chave os saques ficam bloqueados por 24 horas.</p>
-    <div class="field"><label for="x-tipo">Tipo</label><select id="x-tipo"><option>CPF</option><option>E-mail</option><option>Celular</option><option>Aleatória</option></select></div>
-    <div class="field"><label for="x-chave">Chave Pix</label><input id="x-chave" type="text" placeholder="Sua chave Pix" maxlength="80" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><span class="muted small" id="x-atual"></span></div>
-    <button class="btn btn-primary" id="btn-salvar-pix">Salvar</button>
+    <div class="sub-head"><h2>Dados de recebimento</h2><button class="icon-btn" data-fechar="sheet-pix" aria-label="Fechar">✕</button></div>
+    <p class="muted small mb">É para esta chave Pix ou conta bancária que enviamos o repasse dos serviços aprovados e os seus saques. Vale qualquer banco (Nubank, Itaú, Bradesco, Caixa, Inter, C6 e outros). Por segurança, depois de trocar os dados os saques ficam bloqueados por 24 horas.</p>
+    <div class="banner mb" role="note"><span class="ico">⚠️</span><div><strong>Não digite os 16 números do cartão físico.</strong><br><span class="muted small">Informe apenas a chave Pix, ou a agência e o número da conta (com o dígito). A conta precisa estar no <strong>mesmo CPF do seu cadastro</strong>: contas de terceiros não recebem repasse.</span></div></div>
+    <div class="field"><label for="x-forma">Como você quer receber?</label><select id="x-forma"><option value="pix">Chave Pix</option><option value="conta">Transferência bancária (conta)</option></select></div>
+    <div id="x-bloco-pix">
+        <div class="field"><label for="x-tipo">Tipo da chave</label><select id="x-tipo"><option>CPF</option><option>E-mail</option><option>Celular</option><option>Aleatória</option></select></div>
+        <div class="field"><label for="x-chave">Chave Pix</label><input id="x-chave" type="text" placeholder="Sua chave Pix" maxlength="80" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
+        <div class="field" id="x-bloco-titular-pix" hidden><label for="x-titular-pix">CPF do titular da chave</label><input id="x-titular-pix" type="text" inputmode="numeric" placeholder="000.000.000-00" maxlength="14" autocomplete="off"><span class="muted small">Deve ser o mesmo CPF do seu cadastro no app.</span></div>
+    </div>
+    <div id="x-bloco-conta" hidden>
+        <div class="field"><label for="x-banco">Banco</label><select id="x-banco"></select></div>
+        <div class="grid-2">
+            <div class="field"><label for="x-agencia">Agência (sem dígito)</label><input id="x-agencia" type="text" inputmode="numeric" maxlength="5" placeholder="0001" autocomplete="off"></div>
+            <div class="field"><label for="x-tipo-conta">Tipo de conta</label><select id="x-tipo-conta"><option value="corrente">Corrente</option><option value="poupanca">Poupança</option><option value="pagamento">Conta de pagamento</option></select></div>
+        </div>
+        <div class="grid-2">
+            <div class="field"><label for="x-conta">Número da conta</label><input id="x-conta" type="text" inputmode="numeric" maxlength="12" placeholder="1234567" autocomplete="off"></div>
+            <div class="field"><label for="x-digito">Dígito</label><input id="x-digito" type="text" maxlength="2" placeholder="8" autocomplete="off"></div>
+        </div>
+        <div class="field"><label for="x-titular-conta">CPF do titular da conta</label><input id="x-titular-conta" type="text" inputmode="numeric" placeholder="000.000.000-00" maxlength="14" autocomplete="off"><span class="muted small">Deve ser o mesmo CPF do seu cadastro no app.</span></div>
+    </div>
+    <span class="muted small" id="x-atual"></span>
+    <button class="btn btn-primary mt" id="btn-salvar-pix">Salvar</button>
 </div></div>
 
 <div id="sheet-prefs" class="app-overlay" aria-hidden="true"><div class="sheet"><div class="grab"></div>

@@ -27,6 +27,7 @@ module.exports = (app, x) => {
   function exigirPodeCheckin(s, uid, teste, agora) {
     if (!s || s.promotorUid !== uid) throw new Falha(404, "Turno não encontrado.", "nao-encontrado");
     if (s.status !== "aceita") throw new Falha(409, "Este turno não está aceito.", "estado-invalido");
+    if (s.escrow && s.pagamentoStatus !== "paid") throw new Falha(402, "O estabelecimento ainda não confirmou o pagamento deste serviço. O check-in libera assim que o pagamento for confirmado.", "pagamento-pendente");
     if (s.fase) throw new Falha(409, s.fase === "executada" ? "Este serviço já foi finalizado." : "Você já fez check-in neste turno.", "checkin-ja-feito");
     if (!s.local || !Number.isFinite(s.local.lat)) throw new Falha(409, "A loja ainda não tem localização cadastrada. Fale com o suporte.", "loja-sem-localizacao");
     if (teste) return;
@@ -90,7 +91,7 @@ module.exports = (app, x) => {
       const divergencias = [];   // campos legados (v2) que o painel admin usa para acompanhar atraso e saída antecipada
       if ((s.checkinAtrasoMin || 0) > 15) divergencias.push("atraso");
       if (minutosNoLocal < Math.floor((s.minutos || 0) * 0.8)) divergencias.push("saida-antecipada");
-      tx.update(sRef, { fase: "executada", executadaEm: ts(), checkoutEm: Timestamp.now(), trabalhadoMin: minutosNoLocal, divergencias, fotoId: sid,
+      tx.update(sRef, { fase: "executada", ...(s.escrow ? { statusServico: "awaiting_manager_approval" } : {}), executadaEm: ts(), checkoutEm: Timestamp.now(), trabalhadoMin: minutosNoLocal, divergencias, fotoId: sid,
         checkout: { em: Timestamp.now(), gondola, observacao, minutosNoLocal, fotoSha256: hash, ...(fix ? { lat: fix.lat, lng: fix.lng, precisaoM: fix.precisaoM, distanciaM: dist, noRaio: dist !== null && dist <= (s.raioM || C.GEO.RAIO_METROS) } : { semGps: true }), simulado: teste } });
       tx.set(db.collection("presencas").doc(`${sid}_out`), { solicitacaoId: sid, tipo: "checkout", promotorUid: u.uid, lojaUid: s.uid, marcaId: s.marcaId || null, ok: true, simulado: teste, minutosNoLocal, gondola, ...(fix ? { lat: fix.lat, lng: fix.lng, precisaoM: fix.precisaoM, distanciaM: dist } : {}), em: ts() });
       const nivel = reputacao.concluirChamadoTx(tx, u.uid, repS.data());                 // +1 chamado concluído (possível subida de nível)
@@ -113,7 +114,9 @@ module.exports = (app, x) => {
     });
     const infracao = await reputacao.aplicarInfracao({ uid: s.uid, papel: "loja", tipo: "falta_loja", pedidoId: sid, origem: "reportado_promotor", chave: String(ms(s.aceitoEm)), detalhe: `${s.loja} · ${s.data} ${s.horario || ""} · ${motivo}`.slice(0, 300) });
     await auth.auditar(req, "execucao.falta_loja", sid, { motivo });
-    res.json({ ok: true, infracaoId: infracao.id || null });
+    // Custódia: loja ausente/fechada (comprovada pelo check-in no local) → estorno PARCIAL: retém a taxa de deslocamento (repassada ao prestador) + a taxa operacional.
+    const reembolso = s.pagamentoStatus === "paid" ? await x.reembolsarCustodia({ pedidoId: sid, motivo: "Estabelecimento ausente/fechado (no-show comprovado)", ator: u.uid, parcial: true }) : null;
+    res.json({ ok: true, infracaoId: infracao.id || null, reembolso: reembolso && { reembolsado: reembolso.reembolsado, pendente: !!reembolso.pendente } });
   }));
 
   // ---------- Auditoria da foto pela loja ----------

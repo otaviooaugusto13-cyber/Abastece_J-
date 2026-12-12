@@ -127,7 +127,7 @@ module.exports = (app, x) => {
     const pedido = {
       uid: u.uid, loja, data, entrada, saida, horario: `${entrada} – ${saida}`, minutos: sp.minutos, foco,
       valorCentavos: sp.valor, valorPromotorCentavos: sp.promotor, modelo: sp.modelo, status: "aberta", criadoEm: FieldValue.serverTimestamp(),
-      tipo: "padrao", exigeExecucao: true, local: { lat: local.lat, lng: local.lng }, regiao: { cidade: local.cidade, uf: local.uf }, raioM: C.GEO.RAIO_METROS, ...(marca || {})
+      tipo: "padrao", exigeExecucao: true, escrow: true, pagamentoStatus: "pending", local: { lat: local.lat, lng: local.lng }, regiao: { cidade: local.cidade, uf: local.uf }, raioM: C.GEO.RAIO_METROS, ...(marca || {})
     };
     if (b.promotorPreferido) {
       const pid = V.idDoc(b.promotorPreferido, "promotorPreferido"), pp = (await db.collection("profissionais").doc(pid).get()).data();
@@ -163,6 +163,7 @@ module.exports = (app, x) => {
       const [prof, snap, meus, pgSnap] = await Promise.all([tx.get(profRef), tx.get(sRef), tx.get(db.collection("solicitacoes").where("promotorUid", "==", u.uid)), tx.get(db.collection("pagamentos_internos").doc(sid))]);
       const p = prof.data(), s = snap.data();
       if (!p || p.status !== "ativo") throw new Falha(403, "Seu cadastro ainda não foi aprovado.", "promotor-inativo");
+      if ((p.prioridadeReduzidaAteMs || 0) > Date.now()) throw new Falha(403, `Novas oportunidades ficam indisponíveis para você até ${new Date(p.prioridadeReduzidaAteMs).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })} (perda temporária de prioridade por cancelamento de serviço já pago pelo estabelecimento).`, "prioridade-reduzida", { ate: new Date(p.prioridadeReduzidaAteMs).toISOString() });
       if (!s) throw new Falha(404, "Pedido não encontrado.", "nao-encontrado");
       if (s.status !== "aberta") throw new Falha(409, "Turno indisponível ou já aceito.", "turno-indisponivel");
       if (s.tipo === "ruptura" && s.expiraEm && s.expiraEm.toMillis() < Date.now()) throw new Falha(409, "Este chamado relâmpago expirou.", "turno-expirado");
@@ -193,44 +194,40 @@ module.exports = (app, x) => {
       if (!["aberta", "aceita"].includes(s.status)) throw new Falha(409, "Este pedido não pode mais ser cancelado.", "estado-invalido");
       if (s.fase) throw new Falha(409, "O promotor já está no local: o serviço não pode mais ser cancelado. Fale com o suporte se houver problema.", "servico-em-andamento");
       tx.update(ref, { status: "cancelada", canceladoEm: FieldValue.serverTimestamp(), canceladoPor: "loja" });
-      return { tardio: s.status === "aceita" && emCimaDaHora(s), s };       // com promotor escalado e em cima da hora = infração
+      return { tardio: s.status === "aceita" && emCimaDaHora(s), s };       // com promotor escalado e em cima da hora = taxa administrativa de cancelamento tardio
     });
     let infracao = null;
     if (tardio) infracao = await reputacao.aplicarInfracao({ uid: req.usuario.uid, papel: "loja", tipo: "cancelamento_tardio_loja", pedidoId: sid, chave: String(pedido.aceitoEm?.toMillis?.() || ""), detalhe: `${pedido.loja} · ${pedido.data} ${pedido.horario || ""}`.trim() });
-    res.json({ ok: true, infracao });
+    // Custódia: o valor já pago volta para a loja. Cancelamento com antecedência = estorno total; em cima da hora = estorno parcial (fica retida a taxa de
+    // deslocamento do prestador + a taxa operacional da plataforma, regras do Root).
+    const reembolso = pedido.pagamentoStatus === "paid" ? await x.reembolsarCustodia({ pedidoId: sid, motivo: tardio ? "Cancelamento tardio pelo estabelecimento" : "Cancelamento pelo estabelecimento", ator: req.usuario.uid, parcial: tardio }) : null;
+    res.json({ ok: true, infracao, reembolso: reembolso && { ...reembolso, saldoNegativo: undefined } });
   }));
   app.post("/desistirTurno", porUsuario("desistir", 20), auth.exigir("promotor"), envelope(async (req, res) => {
     const sid = V.idDoc(req.body?.solicitacaoId, "solicitacaoId"), ref = db.collection("solicitacoes").doc(sid);
-    const { tardio, s: pedido } = await db.runTransaction(async (tx) => {
+    const cfgCancel = await x.cancelamento.obter();
+    const { tardio, pago, s: pedido } = await db.runTransaction(async (tx) => {
       const s = (await tx.get(ref)).data();
       if (!s || s.promotorUid !== req.usuario.uid) throw new Falha(404, "Turno não encontrado.", "nao-encontrado");
       if (s.status !== "aceita") throw new Falha(409, "Não é possível desistir deste turno.", "estado-invalido");
       if (s.fase) throw new Falha(409, "Você já fez check-in neste turno. Finalize o serviço (check-out) ou fale com o suporte.", "servico-em-andamento");
+      const pago = s.pagamentoStatus === "paid";
+      if (pago) {
+        // Custódia: o estabelecimento já pagou. O serviço é cancelado, o valor volta 100% para a loja e o prestador perde prioridade por um tempo.
+        tx.update(ref, { status: "cancelada", motivoCancelamento: "cancelado_pelo_prestador", canceladoPor: "promotor", canceladoEm: FieldValue.serverTimestamp() });
+        if (cfgCancel.bloqueioHoras > 0) tx.set(db.collection("profissionais").doc(req.usuario.uid), { prioridadeReduzidaAteMs: Date.now() + cfgCancel.bloqueioHoras * 3_600_000 }, { merge: true });
+        return { tardio: emCimaDaHora(s), pago, s };
+      }
       const congeladoPg = (await tx.get(db.collection("pagamentos_internos").doc(sid))).data()?.split;
       tx.update(ref, { status: "aberta", promotorUid: FieldValue.delete(), promotorNome: FieldValue.delete(), aceitoEm: FieldValue.delete(), promotorNivel: FieldValue.delete(), nivelAceite: FieldValue.delete(), comissaoPct: FieldValue.delete(), semTaxa: FieldValue.delete(),
         valorPromotorCentavos: S.calcularDiaria(S.cfgDoSplit(congeladoPg) || S.PADRAO, "bronze", s.bonusCentavos || 0).promotor });
-      return { tardio: emCimaDaHora(s), s };
+      return { tardio: emCimaDaHora(s), pago, s };
     });
     let infracao = null;
     if (tardio) infracao = await reputacao.aplicarInfracao({ uid: req.usuario.uid, papel: "promotor", tipo: "desistencia_tardia", pedidoId: sid, chave: String(pedido.aceitoEm?.toMillis?.() || ""), detalhe: `${pedido.loja} · ${pedido.data} ${pedido.horario || ""}`.trim() });
-    res.json({ ok: true, infracao });
+    const reembolso = pago ? await x.reembolsarCustodia({ pedidoId: sid, motivo: "Cancelamento pelo prestador (estorno total)", ator: req.usuario.uid, parcial: false }) : null;
+    res.json({ ok: true, infracao, perdeuPrioridadeHoras: pago ? cfgCancel.bloqueioHoras : 0, reembolso: reembolso && { reembolsado: reembolso.reembolsado, pendente: !!reembolso.pendente } });
   }));
 
-  // ---------- Avaliação (loja → profissional), uma por serviço pago ----------
-  app.post("/avaliarServico", porUsuario("avaliar", 20), auth.exigir("loja"), envelope(async (req, res) => {
-    const sid = V.idDoc(req.body?.solicitacaoId, "solicitacaoId"), estrelas = V.inteiro(req.body?.estrelas, "estrelas", { min: 1, max: 5 });
-    const comentario = V.texto(req.body?.comentario || "", "comentário", { max: 300, obrigatorio: false });
-    const ref = db.collection("solicitacoes").doc(sid);
-    await db.runTransaction(async (tx) => {
-      const s = (await tx.get(ref)).data();
-      if (!s || s.uid !== req.usuario.uid) throw new Falha(404, "Pedido não encontrado.", "nao-encontrado");
-      if (s.status !== "paga" && s.status !== "concluida") throw new Falha(409, "Só é possível avaliar serviços pagos.", "estado-invalido");
-      if (s.avaliacao) throw new Falha(409, "Este serviço já foi avaliado.", "ja-avaliado");
-      const pRef = db.collection("profissionais").doc(s.promotorUid), p = (await tx.get(pRef)).data() || {};
-      const qtd = (p.ratingQtd || 0) + 1, media = ((p.ratingMedia || 0) * (p.ratingQtd || 0) + estrelas) / qtd;
-      tx.update(ref, { avaliacao: { estrelas, comentario, em: FieldValue.serverTimestamp() } });
-      tx.set(pRef, { ratingQtd: qtd, ratingMedia: Math.round(media * 100) / 100 }, { merge: true });
-    });
-    res.json({ ok: true });
-  }));
+  // Avaliações (loja ⇄ prestador, com moderação): rotas/custodia.js
 };

@@ -7,6 +7,7 @@
 //   app e limite a API a "Maps JavaScript API". Defina um orçamento/alerta de uso no faturamento.
 // • Dependências do navegador entram por parâmetro (doc/janela) para os testes rodarem sem navegador.
 // ============================================================
+import { criarPinPromotor, atualizarStatusPin, iconeGota, PIN_W, PIN_H } from "./pin-promotor.js";
 export const ESTILO_ESCURO = [
     { elementType: "geometry", stylers: [{ color: "#1d1d1d" }] },
     { elementType: "labels.text.fill", stylers: [{ color: "#8a8a8a" }] },
@@ -95,7 +96,19 @@ export async function criarMapaGoogle(el, { chave, centro, carroSvg, aoFalhar, d
         const b = circulo.getBounds?.(); if (!b) return;
         enquadrado = chaveLayout; mapa.fitBounds(b, m);
     };
-    const icone = (rumo) => ({ url: iconeCarro(carroSvg, rumo), scaledSize: new gm.Size(30, 30), anchor: new gm.Point(15, 15) });
+    // Pin gota com a foto do perfil: HTML sobre o mapa (OverlayView). Sem OverlayView (ou nos testes) cai no marcador clássico com a gota em SVG (iniciais).
+    const titulo = (p) => `Prestador a ${String(p.distKm).replace(".", ",")} km`;
+    const icone = (p) => ({ url: iconeGota(p.iniciais, p.recente !== false), scaledSize: new gm.Size(PIN_W, PIN_H), anchor: new gm.Point(PIN_W / 2, PIN_H) });
+    const temOverlay = typeof gm.OverlayView === "function";
+    function pinHtml(p) {
+        const o = new gm.OverlayView(), no = criarPinPromotor({ foto: p.foto, iniciais: p.iniciais, recente: p.recente, titulo: titulo(p) }, doc || globalThis.document);
+        no.style.position = "absolute"; no.style.transform = `translate(-50%,-100%)`;
+        const est = { o, no, pos: new gm.LatLng(p.lat, p.lng), setPosition(l) { this.pos = new gm.LatLng(l.lat, l.lng); this.o.draw?.(); }, setMap(m) { this.o.setMap(m); }, setIcon() {} };
+        o.onAdd = function () { this.getPanes().overlayMouseTarget.appendChild(no); };
+        o.draw = function () { const pr = this.getProjection?.(), pt = pr?.fromLatLngToDivPixel(est.pos); if (pt) { no.style.left = pt.x + "px"; no.style.top = pt.y + "px"; } };
+        o.onRemove = function () { no.remove(); };
+        o.setMap(mapa); return est;
+    }
 
     return {
         raio(km) {
@@ -105,9 +118,9 @@ export async function criarMapaGoogle(el, { chave, centro, carroSvg, aoFalhar, d
         pins(lista) {
             const vivos = new Set();
             for (const p of lista) {
-                vivos.add(p.pin); const posP = { lat: p.lat, lng: p.lng }, rumo = Number(p.rumo) || 0, m = pins.get(p.pin);
-                if (!m) pins.set(p.pin, { rumo, marcador: new gm.Marker({ map: mapa, position: posP, icon: icone(rumo), title: `Promotor a ${String(p.distKm).replace(".", ",")} km`, optimized: false }) });
-                else { m.marcador.setPosition(posP); if (m.rumo !== rumo) { m.rumo = rumo; m.marcador.setIcon(icone(rumo)); } }
+                vivos.add(p.pin); const posP = { lat: p.lat, lng: p.lng }, rec = p.recente !== false, m = pins.get(p.pin);
+                if (!m) pins.set(p.pin, { rec, marcador: temOverlay ? pinHtml(p) : new gm.Marker({ map: mapa, position: posP, icon: icone(p), title: titulo(p), optimized: false }) });
+                else { m.marcador.setPosition(posP); if (m.rec !== rec) { m.rec = rec; if (m.marcador.no) atualizarStatusPin(m.marcador.no, rec); else m.marcador.setIcon(icone(p)); } }
             }
             for (const [id, m] of pins) if (!vivos.has(id)) { m.marcador.setMap(null); pins.delete(id); }
         },

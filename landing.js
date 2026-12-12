@@ -11,7 +11,7 @@ const pctTxt = (n) => `${String(n).replace(".", ",")}%`;
 // ---------- Simulador ----------
 const OPCOES_NIVEL = () => [
     { v: "promo", rot: `Primeiros ${TURNOS_SEM_TAXA} turnos · 0%` },
-    ...NIVEIS.map((n) => ({ v: n.id, rot: `${n.nome} · ${pctTxt(calcularDiaria(n.id).pct)}` }))
+    ...NIVEIS.map((n) => ({ v: n.id, rot: n.nome }))
 ];
 const OPCOES_MEIO = [
     { v: "pix", rot: `Pix · ${pctBps(MP_TAXAS_BPS.pix)}` },
@@ -38,14 +38,11 @@ function calcular() {
     $("calc-erro").hidden = r.ok;
     $("calc-valor").setAttribute("aria-invalid", r.ok ? "false" : "true");
     $("calc-out").classList.toggle("invalido", !r.ok);
-    if (!r.ok) { for (const id of ["calc-total", "calc-mp", "calc-liqmp", "calc-com", "calc-liquido"]) $(id).textContent = "—"; return; }   // fora do intervalo: nada é mostrado como válido
+    if (!r.ok) { for (const id of ["calc-total", "calc-mp", "calc-liquido"]) $(id).textContent = "—"; return; }   // fora do intervalo: nada é mostrado como válido
     const d = r.d;
     $("calc-total").textContent = nb(brl(d.total));
     $("calc-mp-rot").textContent = `Taxa do Mercado Pago (${pctBps(d.taxaMpBps)} · ${ROTULO_MEIO[d.meio].split(" (")[0]})`;
     $("calc-mp").textContent = nb(`− ${brl(d.taxaMp)}`);
-    $("calc-liqmp").textContent = nb(brl(d.liquidoMp));
-    $("calc-com-rot").textContent = `Comissão da plataforma (${pctTxt(d.pct)}${d.semTaxa ? " · taxa zero promocional" : ""})`;
-    $("calc-com").textContent = nb(`− ${brl(d.comissao)}`);
     $("calc-liquido").textContent = nb(brl(d.promotor));
 }
 
@@ -54,7 +51,7 @@ function exemplo() {
     const d = calcularDiaria("bronze", 0, { meio: "pix" });
     document.querySelector('[data-ex="bruto"]').textContent = nb(brl(d.total));
     document.querySelector('[data-ex="liquido"]').textContent = nb(brl(d.promotor));
-    $("ex-nota").textContent = `Estimativa para promotor Bronze (comissão ${pctTxt(d.pct)}), pagamento por Pix (taxa MP ${pctBps(d.taxaMpBps)}). Exemplo ilustrativo: loja e pedido fictícios.`;
+    $("ex-nota").textContent = `Valor estimado de até esse montante, sujeito às taxas do meio de pagamento escolhido pelo contratante. Exemplo ilustrativo: estabelecimento e pedido fictícios.`;
 }
 
 // ---------- FAQ ----------

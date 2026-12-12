@@ -46,12 +46,12 @@ await t("adaptador: círculo + ajuste de zoom só quando o raio muda; pins criad
   const mp = await criarMapaGoogle(el, { chave: "K", centro: { lat: -22.4, lng: -46.8 }, carroSvg: CARRO, janela: { google: g.google } });
   mp.raio(5); mp.raio(5); mp.raio(8);
   const marcadoresAntes = g.log.filter((l) => l[0] === "marker").length;
-  mp.pins([{ pin: "a", lat: -22.41, lng: -46.81, rumo: 10, distKm: 1.5 }, { pin: "b", lat: -22.42, lng: -46.82, distKm: 2 }]);
+  mp.pins([{ pin: "a", lat: -22.41, lng: -46.81, rumo: 10, distKm: 1.5, iniciais: "AB", recente: true }, { pin: "b", lat: -22.42, lng: -46.82, distKm: 2 }]);
   assert.equal(g.log.filter((l) => l[0] === "marker").length - marcadoresAntes, 2);
-  mp.pins([{ pin: "a", lat: -22.411, lng: -46.811, rumo: 10, distKm: 1.5 }]);
-  assert.equal(g.log.filter((l) => l[0] === "icon").length, 0, "mesmo rumo: não troca o ícone"); assert.equal(g.log.filter((l) => l[0] === "removido").length, 1, "b saiu do raio");
-  mp.pins([{ pin: "a", lat: -22.412, lng: -46.812, rumo: 200, distKm: 1.5 }]);
-  assert.equal(g.log.filter((l) => l[0] === "icon").length, 1, "rumo mudou: gira o carro");
+  mp.pins([{ pin: "a", lat: -22.411, lng: -46.811, rumo: 10, distKm: 1.5, iniciais: "AB", recente: true }]);
+  assert.equal(g.log.filter((l) => l[0] === "icon").length, 0, "mesmo status: não troca o ícone"); assert.equal(g.log.filter((l) => l[0] === "removido").length, 1, "b saiu do raio");
+  mp.pins([{ pin: "a", lat: -22.412, lng: -46.812, rumo: 200, distKm: 1.5, iniciais: "AB", recente: false }]);
+  assert.equal(g.log.filter((l) => l[0] === "icon").length, 1, "status mudou (sinal atrasado): a borda do pin muda");
   mp.invalidar(); assert.ok(g.log.some((l) => l[0] === "evento" && l[1] === "resize"));
   mp.destruir(); assert.equal(el.textContent, "");
 });

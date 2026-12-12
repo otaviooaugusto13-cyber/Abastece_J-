@@ -73,7 +73,8 @@
       <button class="ax-nav" data-v="financeiro"><span class="ic">$</span>Financeiro</button>
       <button class="ax-nav" data-v="treino"><span class="ic">▶</span>Treinamento</button>
       <button class="ax-nav" data-v="habil"><span class="ic">★</span>Habilitações</button>
-      <button class="ax-nav" data-v="infracoes"><span class="ic">⚖</span>Infrações e multas</button>
+      <button class="ax-nav" data-v="avaliacoes"><span class="ic">☆</span>Avaliações<span class="n ax-badge y" id="n-aval" hidden></span></button>
+      <button class="ax-nav" data-v="infracoes"><span class="ic">⚖</span>Infrações e taxas</button>
       <button class="ax-nav" data-v="marcas"><span class="ic">◈</span>Marcas (B2B)</button>
       <button class="ax-nav" data-v="vagas"><span class="ic">💼</span>Vagas</button>
       <button class="ax-nav" data-v="moderacao"><span class="ic">⚑</span>Moderação e logs<span class="n ax-badge r" id="n-alert" hidden></span></button>
@@ -154,6 +155,15 @@
         </div>
       </section>
 
+      <!-- AVALIAÇÕES (moderação) -->
+      <section id="v-avaliacoes" hidden>
+        <div class="ax-card">
+          <div class="ax-row ax-mb"><div class="ax-grow"><h2>Moderação de avaliações</h2><p class="ax-xs ax-mut">Lojas e prestadores se avaliam depois da aprovação do serviço. Só avaliações publicadas entram na média pública.</p></div>
+            <select class="ax-sel" id="av-st" aria-label="Status"><option value="pending_moderation">Aguardando moderação</option><option value="approved">Publicadas</option><option value="rejected">Ocultas</option></select></div>
+          <div class="ax-tw"><table class="ax-tbl"><thead><tr><th>Quando</th><th>Quem avaliou</th><th>Nota</th><th>Comentário</th><th>Serviço</th><th></th></tr></thead><tbody id="av-b"></tbody></table></div>
+        </div>
+      </section>
+
       <!-- FINANCEIRO -->
       <section id="v-financeiro" hidden>
         <div class="ax-grid ax-g4 ax-mb" id="f-kpis"></div>
@@ -164,13 +174,13 @@
             <input class="ax-in ax-grow" id="f-busca" type="search" placeholder="Buscar pedido, ID Mercado Pago ou profissional" aria-label="Buscar pagamentos">
             <input class="ax-in ax-grow" id="f-de" type="date" aria-label="Pago a partir de"><input class="ax-in ax-grow" id="f-ate" type="date" aria-label="Pago até">
           </div>
-          <div class="ax-row ax-mb"><button class="ax-btn sm" id="f-csv">⬇ Exportar filtro (CSV/Excel)</button><button class="ax-btn sm" data-csv="pagamentos">⬇ Pagamentos (servidor)</button><button class="ax-btn sm" data-csv="lancamentos">⬇ Ledger</button><button class="ax-btn sm" data-csv="estornos">⬇ Estornos</button><button class="ax-btn sm" id="f-liberar">Liberar saldos vencidos</button></div>
+          <div class="ax-row ax-mb"><button class="ax-btn sm" id="f-csv">⬇ Exportar filtro (CSV/Excel)</button><button class="ax-btn sm" data-csv="pagamentos">⬇ Pagamentos (servidor)</button><button class="ax-btn sm" data-csv="lancamentos">⬇ Ledger</button><button class="ax-btn sm" data-csv="estornos">⬇ Estornos</button><button class="ax-btn sm" id="f-repasses">Conferir repasses no Mercado Pago</button><button class="ax-btn sm" id="f-liberar">Liberar saldos vencidos</button></div>
           <div class="ax-tw"><table class="ax-tbl"><thead><tr><th>Pedido</th><th>Status</th><th>Método</th><th>Total</th><th>Repasse</th><th>Comissão</th><th>Pago em</th><th></th></tr></thead><tbody id="f-pag-b"></tbody></table></div>
           <div class="ax-row ax-mt"><span class="ax-xs ax-mut ax-grow" id="f-pag-n"></span><button class="ax-btn sm" id="f-mais" hidden>Mostrar mais</button></div>
         </div>
         <div id="f-saq" class="ax-card" hidden>
           <div class="ax-row ax-mb"><select class="ax-sel ax-grow" id="f-saq-st" aria-label="Status do saque"><option value="solicitado">Solicitados</option><option value="pago">Pagos</option><option value="rejeitado">Rejeitados</option></select><button class="ax-btn sm" data-csv="saques">⬇ Saques</button></div>
-          <div class="ax-tw"><table class="ax-tbl"><thead><tr><th>Quando</th><th>Há</th><th>Profissional</th><th>Valor</th><th>Pix</th><th></th></tr></thead><tbody id="f-saq-b"></tbody></table></div>
+          <div class="ax-tw"><table class="ax-tbl"><thead><tr><th>Quando</th><th>Há</th><th>Profissional</th><th>Valor</th><th>Destino</th><th>Envio</th><th></th></tr></thead><tbody id="f-saq-b"></tbody></table></div>
         </div>
         <div id="f-conc" class="ax-card" hidden>
           <div class="ax-row ax-mb"><button class="ax-btn pri sm" id="c-rodar">Conciliar agora</button><button class="ax-btn sm" id="c-rodar-mp">Conciliar + Mercado Pago</button><button class="ax-btn sm" data-csv="conciliacao">⬇ CSV</button></div>
@@ -272,10 +282,10 @@
       <!-- CONFIGURAÇÕES -->
       <!-- INFRAÇÕES, MULTAS E BANIMENTOS -->
       <section id="v-infracoes" hidden>
-        <div class="ax-card ax-mb"><div class="ax-row"><div class="ax-grow"><h2>Infrações</h2><p class="ax-xs ax-mut">Desistência tardia, falta e cancelamento tardio geram advertência/multa conforme as regras do app. Revogar devolve multa e vida.</p></div>
+        <div class="ax-card ax-mb"><div class="ax-row"><div class="ax-grow"><h2>Infrações</h2><p class="ax-xs ax-mut">Desistência tardia, falta e cancelamento tardio geram perda de prioridade/taxa administrativa conforme os Termos de Uso. Revogar devolve multa e vida.</p></div>
           <select class="ax-sel" id="i-st" aria-label="Situação"><option value="ativa">Ativas</option><option value="revogada">Revogadas</option></select><button class="ax-btn sm" id="i-atualizar">Atualizar</button></div></div>
         <div class="ax-card ax-mb"><h2>Contas bloqueadas</h2><div class="ax-tw ax-mt"><table class="ax-tbl"><thead><tr><th>Conta</th><th>Papel</th><th>Motivo</th><th>Quando</th><th></th></tr></thead><tbody id="i-ban-b"></tbody></table></div></div>
-        <div class="ax-card"><div class="ax-tw"><table class="ax-tbl"><thead><tr><th>Quando</th><th>Conta</th><th>Tipo</th><th>Detalhe</th><th>Multa</th><th>Adv.</th><th></th></tr></thead><tbody id="i-b"></tbody></table></div></div>
+        <div class="ax-card"><div class="ax-tw"><table class="ax-tbl"><thead><tr><th>Quando</th><th>Conta</th><th>Tipo</th><th>Detalhe</th><th>Taxa adm.</th><th>Prioridade</th><th></th></tr></thead><tbody id="i-b"></tbody></table></div></div>
       </section>
 
       <!-- MARCAS (B2B) -->
@@ -292,6 +302,14 @@
       </section>
 
       <section id="v-config" hidden>
+        <div class="ax-card ax-mb" id="cx-card"><div class="ax-row"><div class="ax-grow"><h2>Regras de cancelamento (Root)</h2><p class="ax-xs ax-mut" id="cx-meta">Carregando…</p></div></div>
+          <div class="ax-grid ax-g3 ax-mt">
+            <div><label class="ax-lbl" for="cx-desl">Taxa de deslocamento (R$)</label><input class="ax-in" id="cx-desl" inputmode="decimal" autocomplete="off"></div>
+            <div><label class="ax-lbl" for="cx-oper">Taxa operacional (%)</label><input class="ax-in" id="cx-oper" inputmode="decimal" autocomplete="off"></div>
+            <div><label class="ax-lbl" for="cx-bloq">Perda de prioridade (horas)</label><input class="ax-in" id="cx-bloq" type="number" min="0" max="720" step="1"></div>
+          </div>
+          <p class="ax-xs ax-mut ax-mt">Cancelamento tardio/ausência do estabelecimento: devolve o valor pago menos a taxa de deslocamento (repassada ao prestador) e a taxa operacional. Cancelamento do prestador: estorno total e perda temporária de prioridade. Só o Root altera.</p>
+          <div class="ax-row ax-mt"><button class="ax-btn pri sm" id="cx-salvar">Salvar regras</button></div></div>
         <div class="ax-grid ax-g2">
           <div class="ax-card" id="tx-card">
             <div class="ax-row">

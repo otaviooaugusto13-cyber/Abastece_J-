@@ -45,6 +45,14 @@ services:
         sync: false
       - key: ADMIN_EXIGE_MFA
         value: "1"
+      - key: MP_PAYOUT_ATIVO          # 1 = envia o repasse automático pela API de Payouts do Mercado Pago ao aprovar o serviço; ausente/0 = repasse vai para a fila manual do ADM
+        sync: false
+      - key: MP_PAYOUT_SIGNATURE_KEY  # chave privada de assinatura dos Payouts (conforme habilitação do MP); só com MP_PAYOUT_ATIVO=1
+        sync: false
+      - key: AUTO_APROVACAO_HORAS     # horas até aprovar automaticamente um serviço sem resposta do gerente (padrão 72)
+        sync: false
+      - key: ROOT_EMAILS              # e-mails Root adicionais (o praticamentelideranca@gmail.com já é Root por padrão)
+        sync: false
       - key: LIBERACAO_DIAS
         value: "2"
 

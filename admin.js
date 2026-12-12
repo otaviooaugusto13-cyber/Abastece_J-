@@ -17,7 +17,7 @@ const dt = (v) => fmtDataHora(v) || "—";
 const msg = (t = "") => { $("ax-msg").textContent = t; };
 const S = { sup: [], supUid: "", supMsgs: [], supUn: null, vista: "visao", ut: "promotor", us: "pendente", fa: "pag", missoes: [], lojas: [], pend: [], promo: [], mods: [], aud: [], pagos: [], conc: [], ativos: null, totLojas: null };
 const unsubs = [];
-const TITULOS = { visao: "Visão geral", usuarios: "Usuários", chamados: "Chamados", missoes: "Missões", financeiro: "Financeiro", treino: "Treinamento", habil: "Habilitações", infracoes: "Infrações e multas", marcas: "Marcas (B2B)", vagas: "Vagas e candidatos", moderacao: "Moderação e logs", config: "Configurações", ti: "Equipe de TI", suporte: "Suporte" };
+const TITULOS = { visao: "Visão geral", usuarios: "Usuários", chamados: "Chamados", missoes: "Missões", financeiro: "Financeiro", treino: "Treinamento", habil: "Habilitações", avaliacoes: "Avaliações", infracoes: "Infrações e taxas", marcas: "Marcas (B2B)", vagas: "Vagas e candidatos", moderacao: "Moderação e logs", config: "Configurações", ti: "Equipe de TI", suporte: "Suporte" };
 const ST = { aberta: ["Aguardando", "b"], aceita: ["Aceita", "y"], paga: ["Paga", "g"], concluida: ["Concluída", "g"], cancelada: ["Cancelada", "r"] };
 const badge = (s) => { const [t, c] = ST[s] || [s || "—", ""]; return `<span class="ax-badge ${c}">${esc(t)}</span>`; };
 const td = (l, h, c = "") => `<td data-l="${esc(l)}"${c ? ` class="${c}"` : ""}>${h}</td>`;
@@ -138,7 +138,7 @@ const menu = (o) => { $("ax-side").classList.toggle("open", o); $("ax-veil").hid
 $("ax-burger").addEventListener("click", () => menu(!$("ax-side").classList.contains("open")));
 $("ax-veil").addEventListener("click", () => menu(false));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") menu(false); });
-const CARGA = { chamados: () => chamados.carregar().then(chamados.abrirPorLink), suporte: () => renderSuporte(), visao: () => renderVisao(), usuarios: () => carregarUsuarios(), missoes: () => renderMissoes(), financeiro: () => finAba(S.fa), treino: () => carregarModulos(), habil: () => carregarHab(), infracoes: () => carregarInfracoes(), marcas: () => carregarMarcas(), vagas: () => vagasAdmin.carregar(), moderacao: () => { renderAlertas(); return carregarAuditoria(); }, config: () => carregarConfig(), ti: () => equipeTI.carregar() };
+const CARGA = { chamados: () => chamados.carregar().then(chamados.abrirPorLink), suporte: () => renderSuporte(), visao: () => renderVisao(), usuarios: () => carregarUsuarios(), missoes: () => renderMissoes(), financeiro: () => finAba(S.fa), treino: () => carregarModulos(), habil: () => carregarHab(), avaliacoes: () => carregarAvaliacoes(), infracoes: () => carregarInfracoes(), marcas: () => carregarMarcas(), vagas: () => vagasAdmin.carregar(), moderacao: () => { renderAlertas(); return carregarAuditoria(); }, config: () => carregarConfig(), ti: () => equipeTI.carregar() };
 function ir(v) { if (location.hash === "#" + v) abrir(v); else location.hash = v; }
 function abrir(v) {
     if (!(v in TITULOS)) v = "visao";
@@ -547,9 +547,11 @@ async function carregarPagamentos() { S.pagos = await consultar("admin/pagamento
 for (const id of ["f-st", "f-busca", "f-de", "f-ate"]) $(id).addEventListener("input", () => { S.fpag = 50; renderPag(); });
 $("f-mais").addEventListener("click", () => { S.fpag = (S.fpag || 50) + 50; renderPag(); });
 $("f-csv").addEventListener("click", () => baixarLinhas("pagamentos", ["Pedido", "Status", "Método", "Total (R$)", "Repasse (R$)", "Comissão (R$)", "ID Mercado Pago", "Profissional", "Teste", "Pago em"], listaPag().map((p) => [p.id, p.status, p.metodo, reais(p.totalCentavos), reais(p.repasseCentavos), reais(p.comissaoCentavos), p.mpPaymentId, p.promotorUid, p.simulado ? "sim" : "não", dt(p.pagoEm)]), "pagamentos"));
+const destinoSaque = (s) => { const d = s.destino; if (!d) return esc(s.comprovante || "—"); return d.forma === "conta" ? `${esc(d.banco)}<br>ag. ${esc(d.agencia)} · cc ${esc(d.conta)} (${esc(d.tipoConta || "")})<br><span class="ax-xs ax-mut">CPF ${esc(d.titularCpf || "")}</span>` : `${esc(d.tipo)}: <code>${esc(d.chave)}</code>`; };
+const envioSaque = (s) => { const e = s.envioAutomatico; if (!e) return s.origem === "repasse_aprovacao" ? "Repasse de serviço" : "—"; const m = { enviado: "Enviado (MP)", enviando: "Enviando…", manual: "Manual", falhou: "Falhou" }[e.status] || e.status; return `${esc(m)}${e.motivo ? `<br><span class="ax-xs ax-mut">${esc(e.motivo)}</span>` : ""}`; };
 async function carregarSaques() {
     const l = await consultar(`admin/saques?status=${encodeURIComponent($("f-saq-st").value)}`);
-    $("f-saq-b").innerHTML = l.length ? l.map((s) => { const aberto = s.status === "solicitado", parado = aberto && Date.now() - new Date(s.em) > 864e5; return `<tr>${td("Quando", dt(s.em))}${td("Há", parado ? `<span class="ax-bad">${esc(haHoras(s.em))} ⚠</span>` : esc(haHoras(s.em)))}${td("Profissional", esc(s.uid))}${td("Valor", esc(brl(s.valorCentavos)))}${td("Pix", s.pix ? `${esc(s.pix.tipo)}: <code>${esc(s.pix.chave)}</code>` : esc(s.comprovante || "—"))}${td("", aberto ? `<div class="ax-acts"><button class="ax-btn sm ok" data-pagar="${esc(s.id)}">Marcar pago</button><button class="ax-btn sm danger" data-rejeitar="${esc(s.id)}">Rejeitar</button></div>` : "", "acts")}</tr>`; }).join("") : vazio(6, "Nada aqui.");
+    $("f-saq-b").innerHTML = l.length ? l.map((s) => { const aberto = s.status === "solicitado", parado = aberto && Date.now() - new Date(s.em) > 864e5; return `<tr>${td("Quando", dt(s.em))}${td("Há", parado ? `<span class="ax-bad">${esc(haHoras(s.em))} ⚠</span>` : esc(haHoras(s.em)))}${td("Profissional", esc(s.uid))}${td("Valor", esc(brl(s.valorCentavos)))}${td("Destino", destinoSaque(s))}${td("Envio", envioSaque(s))}${td("", aberto ? `<div class="ax-acts"><button class="ax-btn sm ok" data-pagar="${esc(s.id)}">Marcar pago</button><button class="ax-btn sm danger" data-rejeitar="${esc(s.id)}">Rejeitar</button></div>` : "", "acts")}</tr>`; }).join("") : vazio(7, "Nada aqui.");
 }
 $("f-saq-st").addEventListener("change", seguro(carregarSaques));
 $("f-liberar").addEventListener("click", seguro(async () => { const r = await chamarFuncao("admin/liberar-saldos", {}); toast(`${r.liberados} lançamento(s) liberado(s).`, "ok"); }));
@@ -848,7 +850,7 @@ $("tx-salvar").addEventListener("click", seguro(async () => {
 const dl = (pares) => pares.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("");
 function carregarConfig() {
     $("c-integ").innerHTML = dl([["Mercado Pago", "MP_ACCESS_TOKEN · MP_WEBHOOK_SECRET"], ["Firebase Admin", "FIREBASE_SERVICE_ACCOUNT"], ["Criptografia de dados", "chaves de gerar-chaves.js"], ["Cron de liberação", "CRON_SECRET → POST /interno/liberar"]]);
-    return Promise.all([carregarTaxas(), carregarAviso()]);
+    return Promise.all([carregarTaxas(), carregarAviso(), carregarCancelamento()]);
 }
 $("c-testar-mp").addEventListener("click", seguro(async () => { const r = await conciliar(true); toast(r.ok ? "Mercado Pago respondeu e tudo confere." : "Conciliação com divergências — veja Financeiro.", r.ok ? "ok" : "err"); }));
 async function carregarAviso() {
@@ -859,4 +861,41 @@ async function carregarAviso() {
 $("c-av-salvar").addEventListener("click", seguro(async () => {
     await chamarFuncao("admin/aviso", { texto: $("c-av-txt").value.trim(), nivel: $("c-av-nivel").value, ativo: $("c-av-on").checked }, "PUT");
     toast("Aviso salvo.", "ok"); await carregarAviso();
+}));
+
+// ---------- repasses (Mercado Pago Payouts) ----------
+$("f-repasses")?.addEventListener("click", seguro(async () => { const r = await chamarFuncao("admin/repasses/atualizar", {}); toast(`Repasses conferidos: ${r.atualizados ?? 0}.`, "ok"); await carregarSaques(); }));
+
+// ---------- moderação de avaliações ----------
+async function carregarAvaliacoes() {
+    const l = await consultar(`admin/avaliacoes?status=${encodeURIComponent($("av-st").value)}`);
+    $("n-aval").hidden = true;
+    $("av-b").innerHTML = l.length ? l.map((a) => { const pend = a.status === "pending_moderation";
+        const ac = pend ? `<button class="ax-btn sm ok" data-av-ap="${esc(a.id)}">Aprovar e publicar</button><button class="ax-btn sm danger" data-av-oc="${esc(a.id)}">Ocultar/Rejeitar</button>` : a.status === "approved" ? `<button class="ax-btn sm danger" data-av-oc="${esc(a.id)}">Ocultar</button>` : `<button class="ax-btn sm ok" data-av-ap="${esc(a.id)}">Publicar</button>`;
+        return `<tr>${td("Quando", dt(a.criadoEm))}${td("Quem avaliou", a.deRole === "loja" ? "Loja → prestador" : "Prestador → loja")}${td("Nota", `<span class="stars">${"★".repeat(a.estrelas)}${"☆".repeat(5 - a.estrelas)}</span>`)}${td("Comentário", esc(a.comentario || "—"))}${td("Serviço", `${esc(a.loja || "")}${a.promotorNome ? `<br><span class="ax-xs ax-mut">${esc(a.promotorNome)}</span>` : ""}`)}${td("", `<div class="ax-acts">${ac}</div>`, "acts")}</tr>`; }).join("") : vazio(6, "Nenhuma avaliação aqui.");
+}
+$("av-st").addEventListener("change", seguro(carregarAvaliacoes));
+document.addEventListener("click", seguro(async (e) => {
+    const ap = e.target.closest("[data-av-ap]"), oc = e.target.closest("[data-av-oc]"); if (!ap && !oc) return;
+    const id = (ap || oc).dataset.avAp || (ap || oc).dataset.avOc;
+    await sensivel(() => chamarFuncao(`admin/avaliacoes/${encodeURIComponent(id)}/moderar`, { decisao: ap ? "aprovar" : "ocultar" }));
+    toast(ap ? "Avaliação publicada." : "Avaliação ocultada.", "ok"); await carregarAvaliacoes();
+}));
+
+// ---------- regras de cancelamento (somente Root; o servidor confere de novo) ----------
+const CX = { versao: 0 };
+async function carregarCancelamento() {
+    try {
+        const r = await consultar("root/cancelamento"); CX.versao = r.versao;
+        $("cx-desl").value = (r.deslocamentoCentavos / 100).toFixed(2).replace(".", ","); $("cx-oper").value = String(r.operacionalBps / 100).replace(".", ","); $("cx-bloq").value = r.bloqueioHoras;
+        $("cx-meta").textContent = r.versao ? `Versão ${r.versao}${r.atualizadoEm ? " · alterado em " + dt(r.atualizadoEm) : ""}` : "Usando os valores padrão (nunca editado).";
+        $("cx-card").hidden = false;
+    } catch (e) { $("cx-card").hidden = true; }      // não é Root: o cartão some
+}
+$("cx-salvar").addEventListener("click", seguro(async () => {
+    const num = (v) => Number(String(v).replace(",", ".")), corpo = { deslocamentoCentavos: Math.round(num($("cx-desl").value) * 100), operacionalBps: Math.round(num($("cx-oper").value) * 100), bloqueioHoras: Math.round(num($("cx-bloq").value)), versao: CX.versao };
+    if (![corpo.deslocamentoCentavos, corpo.operacionalBps, corpo.bloqueioHoras].every(Number.isFinite)) return toast("Preencha os três campos.", "err");
+    if (!(await pedir({ titulo: "Aplicar regras de cancelamento?", texto: "Valem para os próximos cancelamentos. A alteração fica auditada.", ok: "Aplicar" }))) return;
+    try { await sensivel(() => chamarFuncao("root/cancelamento", corpo, "PUT")); toast("Regras atualizadas.", "ok"); await carregarCancelamento(); }
+    catch (e) { if (e.code === "cancelamento-desatualizado") { await carregarCancelamento(); toast(e.message, "err", 10000); } else throw e; }
 }));
