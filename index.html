@@ -4,9 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <title>Abastece Já — Painel da loja</title>
-    <meta name="description" content="Peça promotores e repositores para sua loja em minutos. Pagamento por Pix com nota automática.">
+    <meta name="description" content="Publique a oportunidade e receba prestadores autônomos de reposição na sua loja. Pagamento por Pix ou cartão, mantido em custódia até você aprovar o serviço.">
     <meta property="og:title" content="Abastece Já — reposição sob demanda para o varejo">
-    <meta property="og:description" content="A loja pede, o promotor aceita, o pagamento é dividido automaticamente e a nota sai na hora.">
+    <meta property="og:description" content="A loja publica a oportunidade, o prestador aceita, o pagamento fica em custódia até a aprovação do serviço e o comprovante é emitido automaticamente.">
     <meta name="theme-color" content="#07090e">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -52,8 +52,8 @@
         <div id="bloco-criar" hidden>
             <div class="beneficios">
                 <div>Pedido em 30 segundos, sem cadastro demorado</div>
-                <div>Você só paga depois do serviço</div>
-                <div>Pix ou cartão, com nota para a sua contabilidade</div>
+                <div>Seu pagamento fica em custódia até você aprovar o serviço</div>
+                <div>Pix ou cartão, com comprovante para a sua contabilidade</div>
             </div>
             <div class="field"><label for="em-razao">Nome fantasia / Razão social da loja</label><input id="em-razao" type="text" maxlength="160" autocomplete="organization" placeholder="Ex.: Supermercado Bom Preço Ltda"></div>
             <div class="field"><label for="em-cnpj">CNPJ</label><input id="em-cnpj" type="text" inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00" autocomplete="off"></div>
@@ -167,7 +167,7 @@
             <span class="msg-erro" id="e-valor" role="alert"></span>
 
             <button class="btn btn-primary" id="btn-enviar">🚀 Solicitar promotores na região</button>
-            <p class="muted small center mt">Turnos de 4 a 7 horas. O pagamento é feito depois, pelo site. A nota é gerada automaticamente.</p>
+            <p class="muted small center mt">Serviços de 4 a 7 horas. Você paga quando um prestador aceita; o valor fica em custódia e só é repassado depois que você aprovar o serviço. O comprovante é gerado automaticamente.</p>
         </div>
             <div class="section-title">Promotores disponíveis</div>
         <div id="lista-promotores" class="stack"></div>

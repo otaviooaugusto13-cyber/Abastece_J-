@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <title>Abastece Já — Portal do promotor</title>
-    <meta name="description" content="Pegue turnos de reposição perto de você e receba na sua carteira digital. Cadastro a partir dos 16 anos.">
+    <meta name="description" content="Veja oportunidades de serviço de reposição perto de você, com repasse por serviço aprovado. Cadastro a partir dos 16 anos.">
     <meta name="theme-color" content="#07090e">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -51,7 +51,7 @@
         <div id="bloco-criar" hidden>
             <div class="beneficios">
                 <div>Você escolhe os turnos e o valor mínimo</div>
-                <div>Recebe na carteira digital e saca por Pix</div>
+                <div>Repasse por serviço aprovado, por Pix ou conta bancária</div>
                 <div id="benef-split"></div>
             </div>
             <label class="check-line"><input type="checkbox" id="check-termos"><span>Li e concordo com os <a href="#" id="link-termos">Termos de Uso e Taxas</a></span></label>
@@ -377,7 +377,7 @@
         <div class="field"><label for="pf-ini">Disponível das</label><input id="pf-ini" type="time" value="06:00"></div>
         <div class="field"><label for="pf-fim">Até</label><input id="pf-fim" type="time" value="22:00"></div>
     </div>
-    <div class="field"><label for="pf-min">Valor mínimo por turno (R$)</label><input id="pf-min" type="text" inputmode="decimal" placeholder="Ex: 80,00"><span class="muted small">Ofertas abaixo disso não aparecem pra você. É o valor que você recebe pelo turno.</span></div>
+    <div class="field"><label for="pf-min">Valor mínimo por turno (R$)</label><input id="pf-min" type="text" inputmode="decimal" placeholder="Ex: 80,00"><span class="muted small">Ofertas abaixo disso não aparecem para você. O repasse final pode variar conforme as taxas do meio de pagamento.</span></div>
     <button class="btn btn-primary" id="btn-salvar-prefs">Salvar</button>
 </div></div>
 
@@ -480,7 +480,7 @@
 
 <div id="sheet-qr" class="app-overlay centro" aria-hidden="true"><div class="modal-box">
     <h3 class="highlight mb">Cobrar a loja</h3>
-    <p class="muted small mb">A loja escaneia, paga com Pix ou cartão e a nota sai automaticamente.</p>
+    <p class="muted small mb">A loja escaneia e paga com Pix ou cartão. O valor fica em custódia até a aprovação do serviço.</p>
     <div id="qr-box" style="background:#fff;padding:14px;border-radius:14px;display:inline-block"></div>
     <p id="qr-total" style="margin:14px 0 4px;font-weight:800;font-size:18px"></p>
     <p id="qr-liquido" class="muted small mb"></p>
