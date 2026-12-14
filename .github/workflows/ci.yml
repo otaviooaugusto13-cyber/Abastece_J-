@@ -26,6 +26,8 @@ jobs:
           npm --prefix server ci
       - name: Testes (empresa, split, backend, TI, documentos…)
         run: npm test
+      - name: Navegador dos testes de interface (Chromium do Playwright)
+        run: npx playwright install --with-deps chromium
       - name: Testes de interface
         run: npm run test:ui
       - name: Integridade de arquivos e referências

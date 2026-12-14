@@ -5,13 +5,14 @@ import * as cfg from "../config.js";
 import * as core from "../core.js";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 const require = createRequire(import.meta.url);
 const srv = require("../server/split.js"), SC = require("../server/lib/config.js");
 
 assert.deepEqual(cfg.EMPRESA, SC.EMPRESA, "EMPRESA diverge entre config.js e server/lib/config.js (emitente do comprovante)");
 // Fonte única: empresa.json. O espelho do navegador (empresa-dados.js) é gerado; fora de sincronia = erro com a instrução de correção.
 assert.deepEqual(cfg.EMPRESA, JSON.parse(fs.readFileSync(new URL("../empresa.json", import.meta.url), "utf8")), "config.js não reflete empresa.json");
-execFileSync(process.execPath, [new URL("../scripts/sincronizar-empresa.js", import.meta.url).pathname, "--check"], { stdio: "pipe" });
+execFileSync(process.execPath, [fileURLToPath(new URL("../scripts/sincronizar-empresa.js", import.meta.url)), "--check"], { stdio: "pipe" });
 assert.ok(!JSON.stringify(cfg.EMPRESA).match(/00\.000\.000|\d{3}\.\d{3}\.\d{3}-\d{2}/), "nenhum CNPJ de exemplo nem CPF completo nos dados públicos");
 assert.equal(cfg.EMPRESA.responsavel, "Otávio Augusto Moreira Tellini", "grafia do sobrenome");
 assert.equal(cfg.EMAIL_PRIVACIDADE, SC.EMAIL_PRIVACIDADE, "e-mail do encarregado LGPD: uma única constante");
@@ -131,7 +132,7 @@ for (const perfil of ["loja", "promotor"]) { const t = core.textoTermos(perfil);
 //    Já aconteceu: respostas do painel de TI (auditoria, perfis) iam parar no Cache Storage do navegador.
 {
     const fs = await import("node:fs"), path = await import("node:path");
-    const raiz = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+    const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
     const sw = fs.readFileSync(path.join(raiz, "sw.js"), "utf8"), sv = fs.readFileSync(path.join(raiz, "server/server.js"), "utf8");
     const lista = (m, nome) => { assert.ok(m, `regex ${nome} não encontrada`); return new RegExp("^/(" + m[1].replace(/\\\//g, "/") + ")"); };
     const rSW = lista(sw.match(/\^\\\/\(([^)]*)\)\/\.test\(u\.pathname\)/), "do service worker"), rSV = lista(sv.match(/app\.use\(\/\^\\\/\(([^)]*)\)\/, Seg\.semCache\)/), "semCache do servidor");

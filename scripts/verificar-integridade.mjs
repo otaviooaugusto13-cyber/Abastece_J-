@@ -2,8 +2,8 @@
 // Verificação estática de integridade do projeto (rode depois de qualquer merge): node scripts/verificar-integridade.mjs
 //  1) marcadores de conflito  2) sintaxe de todo .js/.cjs/.mjs  3) import × export entre módulos do navegador
 //  4) declarações duplicadas no topo de cada arquivo  5) JSON válido  6) <script>/<link> locais existem e ids de HTML não repetem
-import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process";
-const raiz = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process"; import { fileURLToPath } from "node:url";
+const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ignorar = new Set(["node_modules", ".git", "docs"]);
 const arquivos = []; (function varrer(d) { for (const n of fs.readdirSync(d)) { if (ignorar.has(n)) continue; const p = path.join(d, n); fs.statSync(p).isDirectory() ? varrer(p) : arquivos.push(p); } })(raiz);
 const rel = (p) => path.relative(raiz, p), ler = (p) => fs.readFileSync(p, "utf8"), problemas = [];
