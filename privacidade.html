@@ -13,7 +13,6 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
     <link rel="stylesheet" href="/style-landing.css">
     <link rel="stylesheet" href="/mobile.css">
-    <script src="/pwa.js" defer></script>
 </head>
 <body>
 <header class="nav">
@@ -29,12 +28,12 @@
 <main class="legal">
     <a class="voltar" href="/">← Voltar ao início</a>
     <h1>Política de Privacidade</h1>
-    <p class="meta">Versão 1.1 · última atualização: 10 de dezembro de 2026 · conforme a Lei Geral de Proteção de Dados (Lei nº 13.709/2018, “LGPD”).</p>
+    <p class="meta">Versão 1.2 · última atualização: 13 de dezembro de 2026 · conforme a Lei Geral de Proteção de Dados (Lei nº 13.709/2018, “LGPD”).</p>
 
     <p>Esta política explica quais dados pessoais o Abastece Já trata, por que, com quem compartilha e quais são os seus direitos. Ela vale para <strong>lojas</strong> (contratantes), <strong>promotores</strong> (prestadores autônomos) e visitantes do site, inclusive quem usa o aplicativo Android do Abastece Já, que abre o mesmo serviço publicado em abastece-ja.onrender.com.</p>
 
     <h2>1. Quem é o controlador</h2>
-    <p>O controlador dos dados é <strong id="p-razao">Abastece Já Intermediação de Serviços Ltda</strong>, CNPJ <span id="p-cnpj">{{CNPJ_EMPRESA}}</span>, com sede em <span id="p-cidade">—</span>. Canal de privacidade (encarregado/DPO): <a id="p-email" href="#">—</a>.</p>
+    <p>O controlador dos dados é <strong id="p-razao">Abastece Já</strong> (<span id="p-cnpj">{{CNPJ_EMPRESA}}</span>), com sede em <span id="p-cidade">—</span>. Canal de privacidade (encarregado/DPO): <a id="p-email" href="#">—</a>.</p>
 
     <h2>2. Dados que coletamos</h2>
     <table>
@@ -46,12 +45,24 @@
             <tr><td>Localização (geolocalização)</td><td>Posição do aparelho no <strong>check-in</strong> (para confirmar presença a até 100 m da loja), no check-out, para mostrar ofertas “perto de mim”, o mapa de promotores online e disparar chamados relâmpago por proximidade.</td><td>Coletada pelo aparelho, com a sua permissão</td></tr>
             <tr><td>QR Code</td><td>O QR Code do promotor lido na loja registra quem executou o serviço, onde e quando.</td><td>Promotor e loja</td></tr>
             <tr><td>Fotos do check-out</td><td>Foto da gôndola reabastecida, enviada ao fim do turno, com data, hora e dados de presença; ela pode mostrar produtos, ambiente da loja e, eventualmente, pessoas.</td><td>Promotor</td></tr>
+            <tr><td>Documento de identidade (RG ou CNH)</td><td>Fotos da frente e do verso do documento, enviadas para verificação de identidade. As imagens são guardadas <strong>cifradas</strong> e não são acessíveis pelo navegador; só o servidor as lê, para a verificação.</td><td>Promotor e loja</td></tr>
+            <tr><td>Mural de Vagas e currículo</td><td>Currículo em PDF e dados de candidatura, apenas se você <strong>optar</strong> por divulgar seu perfil; ficam disponíveis às empresas das vagas em que você se candidatar. Você pode apagar o currículo e retirar a autorização.</td><td>Promotor (opcional)</td></tr>
+            <tr><td>Perfil comportamental</td><td>Resultado do teste de perfil (Eneagrama: tipo, asa e instinto), quando é enviado por você ou pelo fluxo de integração do seu cadastro.</td><td>Promotor</td></tr>
             <tr><td>Dados financeiros e de pagamento</td><td>Valor do turno, forma de pagamento (Pix ou cartão), identificadores da transação no Mercado Pago, divisão (split) entre promotor e plataforma, carteira digital, saques, estornos e notas de serviço. Do cartão guardamos apenas bandeira, final e validade para exibição; o número completo é tratado pelo <strong>Mercado Pago</strong>.</td><td>Loja, promotor e Mercado Pago</td></tr>
             <tr><td>Treinamento e reputação</td><td>Progresso nos vídeos e questionários, nível, avaliações, advertências e multas.</td><td>Promotor, loja e a própria plataforma</td></tr>
             <tr><td>Suporte e comunicações</td><td>Mensagens, chamados, protocolos e relatos de erro.</td><td>Loja e promotor</td></tr>
             <tr><td>Dados técnicos</td><td>Endereço IP, tipo de aparelho e navegador, registros de erro, notificações push (se você ativar) e armazenamento local do navegador para manter a sessão e preferências.</td><td>Coletados automaticamente</td></tr>
         </tbody>
     </table>
+
+    <h3>Permissões do aparelho</h3>
+    <p>O app só pede o que precisa, no momento em que a função é usada, e você pode negar ou retirar cada permissão nas configurações do aparelho:</p>
+    <ul>
+        <li><strong>Localização:</strong> usada com o app aberto, para confirmar presença no check-in e no check-out, mostrar ofertas “perto de mim” e, no painel do promotor, aparecer como pin anônimo (posição aproximada) no mapa das lojas próximas enquanto o app está aberto. A loja também pode usar “Usar minha localização” no cadastro. Sem a permissão, essas funções não funcionam.</li>
+        <li><strong>Câmera:</strong> foto da gôndola no check-out e foto do documento de identidade. Nada é gravado sem você tirar ou escolher a foto.</li>
+        <li><strong>Fotos e arquivos:</strong> escolher uma foto do documento ou o currículo em PDF, quando você opta por enviá-los.</li>
+        <li><strong>Notificações:</strong> avisos de pedidos, pagamentos e repasses, apenas se você ativar.</li>
+    </ul>
 
     <h2>3. Para que usamos (finalidades e bases legais)</h2>
     <ul>
@@ -85,11 +96,12 @@
     <p>Você pode, a qualquer momento, solicitar: confirmação de que tratamos seus dados; acesso; correção; anonimização, bloqueio ou eliminação de dados desnecessários ou tratados em desconformidade; portabilidade; informação sobre compartilhamentos; informação sobre a possibilidade de não consentir e suas consequências; revogação do consentimento; e eliminação dos dados tratados com consentimento. Para exercer esses direitos escreva para <a class="p-email-link" href="#">o canal de privacidade</a>. Respondemos em prazo razoável e podemos pedir a confirmação da sua identidade. Você também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD).</p>
 
     <h2>9. Exclusão da conta e dos dados</h2>
-    <p>Você pode pedir a exclusão da sua conta e dos dados pessoais associados a qualquer momento, sem precisar do aplicativo instalado: escreva para <a class="p-email-link" href="#">o canal de privacidade</a> com o assunto “Excluir minha conta”, a partir do e-mail cadastrado (ou informe o e-mail da conta no corpo da mensagem). Confirmamos sua identidade e concluímos o pedido em até 15 dias.</p>
+    <p>Você pode excluir sua conta e seus dados pessoais a qualquer momento: <strong>dentro do aplicativo</strong> (aba Conta → “Excluir minha conta”) ou <strong>sem o aplicativo instalado</strong>, pela página <a href="/excluir-conta.html">Como excluir sua conta</a>. Se preferir, escreva para <a class="p-email-link" href="#">o canal de privacidade</a> com o assunto “Excluir minha conta”, a partir do e-mail cadastrado; confirmamos sua identidade e concluímos o pedido em até 15 dias.</p>
     <ul>
-        <li><strong>O que é apagado ou anonimizado:</strong> dados de cadastro e contato, CPF/CNPJ, chave Pix, localização, documentos e fotos enviados por você, preferências e tokens de notificação.</li>
-        <li><strong>O que pode ser mantido por obrigação legal ou defesa de direitos:</strong> registros de turnos, pagamentos, notas de serviço, estornos e trilhas de auditoria, pelo prazo exigido pela legislação fiscal, financeira e de defesa em processos; depois disso são eliminados ou anonimizados.</li>
-        <li>Desinstalar o aplicativo não exclui a conta nem os dados: o pedido acima é necessário.</li>
+        <li><strong>O que é apagado:</strong> dados de cadastro e contato, CPF/CNPJ, chave Pix ou conta bancária, cartão, localização, documentos e fotos de identificação enviados por você, avaliações, mensagens de suporte, preferências e tokens de notificação.</li>
+        <li><strong>O que é mantido, sem identificar você:</strong> registros de turnos, pagamentos, notas de serviço, estornos e repasses, <strong>anonimizados</strong> (sem nome, documento, endereço, chave Pix ou localização), pelo prazo de <span class="p-retencao">5</span> anos, por obrigação legal e para defesa de direitos. Depois do prazo, são eliminados. Trilhas de auditoria de segurança podem ser mantidas pelo mesmo motivo.</li>
+        <li><strong>Quando a exclusão fica pendente:</strong> se houver serviço em andamento, repasse em análise, saldo em custódia ou contestação aberta, avisamos o que falta resolver; assim que for concluído, você pode excluir.</li>
+        <li>Desinstalar o aplicativo não exclui a conta nem os dados: é preciso pedir a exclusão por um dos caminhos acima.</li>
     </ul>
 
     <h2>10. Menores de 18 anos</h2>
@@ -108,7 +120,7 @@
     <div class="wrap foot-in">
         <div class="foot-id">
             <span class="logo">Abastece<span>Já</span></span>
-            <p class="foot-cnpj">CNPJ: <span id="f-cnpj">{{CNPJ_EMPRESA}}</span></p>
+            <p class="foot-cnpj"><span id="f-cnpj">{{CNPJ_EMPRESA}}</span></p>
         </div>
         <nav aria-label="Rodapé">
             <a href="/">Início</a>

@@ -15,8 +15,8 @@ export const VALOR_DIARIA_CENTAVOS = 20000;
 export const COMISSAO_PLATAFORMA_CENTAVOS = 5000;
 export const REPASSE_PROFISSIONAL_CENTAVOS = 15000;
 export const TAXA_FIXA_CENTAVOS = 0;                 // sem taxa extra para a loja
-export const HORAS_MIN_TURNO = 1;                    // suposição de negócio: ajuste aqui e em server/split.js
-export const HORAS_MAX_TURNO = 7;                    // limite estrito por turno (turnos de 1 a 7 horas)
+export const HORAS_MIN_TURNO = 4;                    // turno mínimo (igual ao padrão do servidor, server/split.js; a tela da loja diz "4 a 7 horas")
+export const HORAS_MAX_TURNO = 7;                    // limite estrito por turno (turnos de 4 a 7 horas)
 export const MAX_VEZES_SEMANA_LOJA = 3;              // máx. de turnos do mesmo promotor na mesma loja por semana
 // Oferta da loja: a diária padrão acima é o PISO; a loja pode oferecer mais (teto = múltiplo do padrão, passo de R$ 1,00). Espelho de OFERTA em server/split.js;
 // o servidor devolve a faixa exata em GET /config/taxas e revalida tudo em POST /criarPedido (`npm test` confere o espelho).
@@ -69,20 +69,18 @@ export const ENEAGRAMA_TESTE_URL = "";
 export const ENEAGRAMA_TESTE_ORIGEM = (() => { try { return ENEAGRAMA_TESTE_URL ? new URL(ENEAGRAMA_TESTE_URL).origin : ""; } catch (e) { return ""; } })();
 
 // ---- Empresa emissora da nota ------------------------------
-// Aparece no cabeçalho da Nota de Serviço. Preencha com os dados reais.
-export const EMPRESA = {
-    razaoSocial: "ABASTECE JÁ - OTÁVIO AUGUSTO MOREIRA TELINI",
-    cnpj: "Pessoa Física (Responsável Legal)",
-    cidade: "Itapira / SP",
-    email: "otaviooaugusto13@gmail.com"
-};
+// FONTE ÚNICA: empresa.json (raiz). Para mudar, edite empresa.json e rode `node scripts/sincronizar-empresa.js` (o npm test confere).
+// O CPF/CNPJ completo NÃO fica no navegador nem no Git: é a variável EMPRESA_DOCUMENTO do servidor (Render).
+import { EMPRESA_DADOS } from "./empresa-dados.js";
+export const EMPRESA = { ...EMPRESA_DADOS };
 
-// ---- DADOS A PREENCHER ANTES DO LANÇAMENTO --------------------
+// ---- DADOS PÚBLICOS DA EMPRESA ----------------------------------
 // Aparecem na landing (rodapé, FAQ), na Política de Privacidade e nos Termos. Enquanto o valor começar com "{{", o texto mostra o marcador para ninguém esquecer.
-export const CNPJ_EMPRESA = "Responsável: Otávio Augusto Moreira Telini (Pessoa Física)";
+export const IDENTIFICACAO_LEGAL = EMPRESA.tipo === "pessoa_fisica" ? `Responsável: ${EMPRESA.responsavel} (Pessoa Física)` : (EMPRESA.cnpj || "{{CNPJ_EMPRESA}}");
+export const CNPJ_EMPRESA = IDENTIFICACAO_LEGAL;      // nome antigo, mantido por compatibilidade (core.js, landing.js, privacidade.js)
 export const REGIAO_ATENDIMENTO = ["Itapira/SP", "Mogi Guaçu/SP", "Mogi Mirim/SP"];
 export const TREINAMENTO_TEMPO_MEDIO = "cerca de 30 minutos por categoria";
-export const EMAIL_PRIVACIDADE = EMPRESA.email;                                  // canal do encarregado (DPO) / pedidos de titulares da LGPD
+export const EMAIL_PRIVACIDADE = EMPRESA.emailPrivacidade;                                  // canal do encarregado (DPO) / pedidos de titulares da LGPD
 export const marcadorPendente = (v) => String(v || "").includes("{{");
 // ---- Contato / suporte -------------------------------------
 export const WHATSAPP_SUPORTE = "551995350637"; // só dígitos, com 55 + DDD

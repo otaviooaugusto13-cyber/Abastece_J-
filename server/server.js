@@ -53,6 +53,7 @@ const { criarBootstrapAdmin } = require("./lib/bootstrap-admin");
 const { criarAuthProxy } = require("./lib/auth-proxy");
 const { criarArmazenamento } = require("./lib/armazenamento");
 const { criarVagas } = require("./lib/vagas");
+const { criarExclusao } = require("./lib/exclusao-conta");
 
 // ---------- Ambiente ----------
 const MODO_TESTE = ["1", "true", "sim"].includes(String(process.env.MODO_TESTE || "").trim().toLowerCase());
@@ -133,8 +134,13 @@ const tickets = criarTickets({ db, FieldValue, Timestamp, V, suporte, chamados: 
 const reputacao = criarReputacao({ db, admin, FieldValue, Timestamp, auth, carteira, taxas });   // níveis, vidas, multas e banimento
 const armazenamento = criarArmazenamento({ admin, nomeBucket: process.env.FIREBASE_STORAGE_BUCKET || "" });   // bucket PRIVADO (currículos em PDF); sem a variável, só o upload fica indisponível
 const vagas = criarVagas({ db, FieldValue, Timestamp, V, C, Cripto, Falha, armazenamento: () => ctx.armazenamento });   // Mural de Vagas (getter: os testes trocam o armazenamento)
+if (!require("./lib/empresa").documento()) console.error("⚠️  EMPRESA_DOCUMENTO ausente ou inválido: o comprovante de serviço NÃO será emitido até configurar o CPF/CNPJ do emitente (variável no Render).");
+const exclusao = criarExclusao({                                         // exclusão de conta + anonimização (LGPD / Google Play)
+  db, admin, FieldValue, Timestamp, Falha, C, apagarCurriculo: (uid) => vagas.apagarCurriculo(uid),
+  removerCartaoMp: (cliente, cartao) => mp(`/v1/customers/${encodeURIComponent(cliente)}/cards/${encodeURIComponent(cartao)}`, { method: "DELETE" })
+});
 const ctx = {
-  db, admin, express, FieldValue, Timestamp, S, C, V, G, Cripto, Falha, auth, perfisDasClaims: Seg.perfisDasClaims, ehRoot: Seg.ehRoot, PERFIS: Seg.PERFIS, limitar, carteira, cancelamento, repasse, treinamento, categorias, habilitacao, taxas, operacao, mapa, root, suporte, tickets, mp, ti, despacho, reputacao, armazenamento, vagas,
+  exclusao, db, admin, express, FieldValue, Timestamp, S, C, V, G, Cripto, Falha, auth, perfisDasClaims: Seg.perfisDasClaims, ehRoot: Seg.ehRoot, PERFIS: Seg.PERFIS, limitar, carteira, cancelamento, repasse, treinamento, categorias, habilitacao, taxas, operacao, mapa, root, suporte, tickets, mp, ti, despacho, reputacao, armazenamento, vagas,
   envelope: Seg.envelope, MODO_TESTE, MP_PUBLIC_KEY, MP_ACCESS_TOKEN, MP_WEBHOOK_SECRET, CRON_SECRET, APP_URL, getBaseUrl, urlPublicaHttps,
   __reset: () => { limitador._baldes.clear(); ti.limparCaches(); mapa.limparCache(); },   // uso exclusivo dos testes
   hojeSP: V.hojeSP, reais: (c) => Number((c / 100).toFixed(2)),
@@ -153,11 +159,11 @@ const jsonPadrao = express.json({ limit: C.BODY_LIMITE });
 app.use((req, res, next) => (req.path === "/checkout" || /^\/cs\/lojas\/[\w-]+\/fotos$/.test(req.path) || (req.path === "/perfil/curriculo" && req.method === "PUT") ? next() : jsonPadrao(req, res, next)));   // /checkout e PUT /perfil/curriculo têm parser próprio (foto da gôndola; currículo em PDF)
 app.use(Seg.protecaoCsrf(permitidas, { isentas: ["/webhookMP"] }));
 app.use(limitar({ janelaMs: 60_000, max: 240, nome: "global" }));
-app.use(/^\/(saude|cadastro|perfil|habilitacao|habilitacoes|sessao|treinamento|criar|aceitar|cancelar|desistir|avaliar|cartao|confirmar|webhook|carteira|loja|admin|interno|aviso|teste|suporte|push|config\/taxas|config\/operacao|config\/pagamentos|root\/|ti\/|vagas|chamados|presenca|nota\/|turnos|checkin|checkout|reportar|auditar|execucao|reputacao|promotor\/|marcas|b2b|cs\/)/, Seg.semCache);
+app.use(/^\/(saude|cadastro|perfil|habilitacao|habilitacoes|sessao|treinamento|criar|aceitar|cancelar|desistir|avaliar|cartao|confirmar|webhook|carteira|loja|admin|interno|aviso|teste|suporte|push|config\/taxas|config\/operacao|config\/pagamentos|root\/|ti\/|vagas|chamados|presenca|nota\/|turnos|checkin|checkout|reportar|auditar|execucao|reputacao|promotor\/|marcas|b2b|cs\/|recebimento|aprovarServico|conta\/)/, Seg.semCache);
 
 app.get("/saude", (req, res) => res.json({ ok: true }));
 
-for (const rota of ["conta", "treinamento", "categorias", "pedidos", "pagamentos", "custodia", "nota", "carteira", "taxas", "root", "mapa", "admin", "suporte", "ti", "execucao", "ruptura", "reputacao", "b2b", "vagas", "documento", "teste"]) require(`./rotas/${rota}`)(app, ctx);
+for (const rota of ["conta", "privacidade", "treinamento", "categorias", "pedidos", "pagamentos", "custodia", "nota", "carteira", "taxas", "root", "mapa", "admin", "suporte", "ti", "execucao", "ruptura", "reputacao", "b2b", "vagas", "documento", "teste"]) require(`./rotas/${rota}`)(app, ctx);
 ctx.cs = require("./lib/cs/rotas")(app, { ...ctx, Img: require("./lib/imagem") });   // CS & B2B (compilado de ../cs/*.ts); depois de pedidos/b2b: usa ctx.exigirCartao, localDaLoja, marcaDoPedido
 
 

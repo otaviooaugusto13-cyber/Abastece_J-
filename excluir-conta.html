@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+    <title>Como excluir sua conta e seus dados — Abastece Já</title>
+    <meta name="description" content="Passo a passo para excluir sua conta do Abastece Já (loja ou prestador) e pedir a eliminação dos seus dados pessoais, dentro do aplicativo ou sem ele.">
+    <meta name="theme-color" content="#0b1324">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="icon" href="/icons/icon-192.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+    <link rel="stylesheet" href="/style-landing.css">
+    <link rel="stylesheet" href="/mobile.css">
+</head>
+<body>
+<header class="nav">
+    <div class="wrap nav-in">
+        <a class="logo" href="/" aria-label="Abastece Já">Abastece<span>Já</span></a>
+        <div class="nav-acoes">
+            <a href="/entrar" class="btn btn-gold btn-sm">Entrar · Loja</a>
+            <a href="/painel-promotor" class="btn btn-outline btn-sm">Entrar · Prestador</a>
+        </div>
+    </div>
+</header>
+
+<main class="legal">
+    <a class="voltar" href="/">← Voltar ao início</a>
+    <h1>Como excluir sua conta e seus dados</h1>
+    <p class="meta">Aplicativo <strong>Abastece Já</strong> · responsável: <span id="x-responsavel">—</span> · vale para lojas (estabelecimentos contratantes) e prestadores autônomos.</p>
+
+    <h2>1. Pelo aplicativo (o caminho mais rápido)</h2>
+    <ol>
+        <li>Abra o Abastece Já e entre na sua conta.</li>
+        <li>Abra a aba <strong>Conta</strong> (a última da barra inferior, onde fica o botão “Sair da conta”).</li>
+        <li>Toque em <strong>Excluir minha conta</strong>.</li>
+        <li>Leia o que será apagado e o que fica guardado, digite <strong>EXCLUIR</strong> e confirme com a sua senha ou com a conta Google.</li>
+    </ol>
+    <p>Você pode fazer o mesmo pelo navegador, sem instalar nada: entre pela <a href="/entrar">página de entrada da loja</a> ou pela <a href="/painel-promotor">página de entrada do prestador</a> e siga os mesmos passos.</p>
+
+    <h2>2. Sem acessar a conta</h2>
+    <p>Se você perdeu o acesso ou não consegue entrar, escreva para <a class="p-email-link" href="#">o canal de privacidade</a> com o assunto <strong>“Excluir minha conta”</strong>, a partir do e-mail cadastrado (ou informe o e-mail da conta no texto). Confirmamos sua identidade e concluímos o pedido em até <strong>15 dias</strong>.</p>
+
+    <h2>3. O que é apagado</h2>
+    <ul>
+        <li>Dados de cadastro e contato, CPF/CNPJ, chave Pix ou conta bancária e cartão.</li>
+        <li>Localização, documentos e fotos de identificação enviados por você.</li>
+        <li>Avaliações, mensagens de suporte, preferências e tokens de notificação.</li>
+        <li>O acesso (login) à plataforma.</li>
+    </ul>
+
+    <h2>4. O que fica guardado e por quanto tempo</h2>
+    <p>Registros de turnos, pagamentos, notas de serviço, estornos e repasses precisam ser mantidos por obrigação legal e para a defesa de direitos. Eles ficam <strong>anonimizados</strong> (sem nome, documento, endereço, chave Pix nem localização) por <strong><span id="x-anos">5</span> anos</strong> e, depois disso, são eliminados. Trilhas de auditoria de segurança podem ser mantidas pelo mesmo motivo.</p>
+
+    <h2>5. Quando a exclusão fica pendente</h2>
+    <p>Para proteger você e a outra parte, a exclusão só é concluída quando não há: serviço aceito em andamento ou aguardando aprovação, repasse em análise, saldo em custódia ou na carteira, ou contestação aberta. O aplicativo mostra exatamente o que falta resolver; depois disso, é só pedir de novo.</p>
+
+    <h2>6. Quer só corrigir ou exportar seus dados?</h2>
+    <p>Você também pode pedir acesso, correção e portabilidade (art. 18 da LGPD) pelo mesmo canal de privacidade. Veja a <a href="/privacidade.html">Política de Privacidade</a>.</p>
+
+    <p class="meta">Dúvidas? Fale com o suporte pelo <a class="p-zap-link" href="#" target="_blank" rel="noopener">WhatsApp</a>.</p>
+</main>
+
+<footer class="foot">
+    <div class="wrap foot-in">
+        <div class="foot-id">
+            <span class="logo">Abastece<span>Já</span></span>
+            <p class="foot-cnpj"><span id="f-cnpj">{{CNPJ_EMPRESA}}</span></p>
+        </div>
+        <nav aria-label="Rodapé">
+            <a href="/">Início</a>
+            <a href="/privacidade.html">Privacidade</a>
+            <a href="/entrar">Painel da loja</a>
+            <a href="/painel-promotor">Área do prestador</a>
+        </nav>
+    </div>
+</footer>
+
+<script type="module" src="/excluir-conta-pagina.js"></script>
+</body>
+</html>

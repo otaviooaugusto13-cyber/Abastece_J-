@@ -11,6 +11,7 @@ import { ligarSeletorDeModo, modoSalvo, gravarModo } from "./entrada.js";
 import { pintarRecado } from "./recado.js";
 import { iniciarSuporte, pararSuporte, abrirSuporte, chatDisponivel } from "./suporte.js";
 import { ligarBotaoSuporte } from "./suporte-canais.js";
+import "./excluir-conta.js";             // "Excluir minha conta" (LGPD / Google Play)
 import { iniciarDock } from "./dock.js";
 import { iniciarDocumento } from "./documento.js";
 import { deArquivo } from "./camera.js";

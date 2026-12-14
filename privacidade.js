@@ -7,3 +7,4 @@ const mail = `mailto:${EMAIL_PRIVACIDADE}?subject=${encodeURIComponent("Privacid
 $("p-email").textContent = EMAIL_PRIVACIDADE; $("p-email").href = mail;
 document.querySelectorAll(".p-email-link").forEach((a) => { a.href = mail; a.textContent = EMAIL_PRIVACIDADE; });
 document.querySelectorAll(".p-zap-link").forEach((a) => { a.href = `https://wa.me/${WHATSAPP_SUPORTE}`; });
+document.querySelectorAll(".p-retencao").forEach((el) => { el.textContent = EMPRESA.retencaoFinanceiraAnos; });

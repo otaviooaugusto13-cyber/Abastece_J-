@@ -1,5 +1,6 @@
 // Bateria do backend: regras financeiras, idade 16+, treinamento obrigatório, RBAC, IDOR, ledger, estornos, saques, conciliação.
 const crypto = require("node:crypto");
+process.env.EMPRESA_DOCUMENTO = "11144477735";   // CPF fictício válido só para o teste (o real fica no Render)
 process.env.AMBIENTE = "teste"; process.env.MODO_TESTE = "1"; process.env.APP_URL = "https://app.exemplo.com";
 process.env.MP_ACCESS_TOKEN = "APP_USR-teste"; process.env.MP_WEBHOOK_SECRET = "segredo-webhook"; process.env.CRON_SECRET = "cron-secreto";
 process.env.DATA_ENCRYPTION_KEYS = `1:${crypto.randomBytes(32).toString("base64")}`; process.env.DATA_ENCRYPTION_KEY_ID = "1"; process.env.BLIND_INDEX_KEY = crypto.randomBytes(32).toString("base64");
@@ -1124,7 +1125,7 @@ t("comprovante: a loja dona emite; itens fecham com o total; documento sem valor
   const { sid, notaId } = await notaPaga(); assert.ok(notaId);
   const r = await EMITIR(notaId); ok(r); const d = r.json;
   assert.equal(d.modo, "comprovante"); assert.equal(d.semValorFiscal, true); assert.equal(d.marcaDagua, "SEM VALOR FISCAL"); assert.equal(d.codigo.rotulo, "CÓDIGO DE VERIFICAÇÃO"); assert.equal(d.via, 1); assert.equal(d.estornado, false);
-  assert.equal(d.identificacao.numeroFmt, "000001"); assert.equal(d.identificacao.serie, "A1"); assert.equal(d.emitente.cnpj, "00.000.000/0001-00");
+  assert.equal(d.identificacao.numeroFmt, "000001"); assert.equal(d.identificacao.serie, "A1"); assert.equal(d.emitente.documentoRotulo, "CPF"); assert.equal(d.emitente.documento, "***.444.777-**"); assert.equal(d.emitente.razaoSocial, "ABASTECE JÁ - OTÁVIO AUGUSTO MOREIRA TELLINI"); assert.ok(!JSON.stringify(d.emitente).includes("00.000.000"), "sem CNPJ de exemplo");
   const nv = (await get("notas", notaId)).valores;
   assert.equal(d.itens.reduce((a, i) => a + i.totalCentavos, 0), d.calculo.totalCentavos); assert.equal(d.calculo.totalCentavos, 20000); assert.deepEqual(d.itens.map((i) => i.totalCentavos), [nv.valor, nv.taxaFixa].filter((v) => v > 0), JSON.stringify(nv));
   assert.equal(d.calculo.valorServicosCentavos + d.calculo.taxaServicoCentavos, d.calculo.totalCentavos); assert.equal(d.pagamento.status, "pago");
@@ -1349,6 +1350,124 @@ t("root por e-mail: a conta praticamentelideranca@gmail.com é Root no servidor,
   assert.equal(Seg.ehRoot({ email: "PraticamenteLideranca@gmail.com", email_verified: true }), true);
   assert.equal(Seg.ehRoot({ email: "praticamentelideranca@gmail.com", email_verified: false }), false);
   assert.equal(Seg.ehRoot({ email: "outro@gmail.com", email_verified: true }), false);
+});
+
+t("comprovante: sem CPF/CNPJ válido do emitente nada é emitido (409) e nenhuma via é contada", async () => {
+  const { notaId } = await notaPaga(); const antes = process.env.EMPRESA_DOCUMENTO;
+  try {
+    for (const v of ["", "123", "00000000000", "11111111111", "00000000000100"]) { process.env.EMPRESA_DOCUMENTO = v; falha(await EMITIR(notaId), 409, "emitente-nao-configurado"); }
+    assert.ok(!(await get("notas", notaId)).emissoes, "nenhuma via foi contada");
+  } finally { process.env.EMPRESA_DOCUMENTO = antes; }
+  ok(await EMITIR(notaId), "com o documento válido volta a emitir");
+});
+
+// ---------- Exclusão de conta (LGPD / Google Play) ----------
+const todoOStore = () => [...E.store.entries()].filter(([k]) => !k.startsWith("auditoria/")).map(([k, v]) => k + " " + JSON.stringify(v));
+const semRastro = (...termos) => { const lixo = todoOStore().filter((l) => !l.startsWith("carteiras/")).filter((l) => termos.some((x) => l.includes(x))); assert.deepEqual(lixo, [], "sobrou dado pessoal: " + lixo.slice(0, 2).join(" | ").slice(0, 300)); };
+const EXCLUIR = (token, corpo = { confirmacao: "EXCLUIR" }) => chamar("POST", "/conta/excluir", { token, body: corpo });
+const anos = (ts) => (ts.toMillis() - Date.now()) / (365.25 * DIA);
+
+t("exclusão de conta: bloqueia com pedido em andamento, repasse pendente, saldo ou contestação aberta — e nada é apagado", async () => {
+  E.claimsStore.prom1 = { role: "promotor", treinado: true };
+  await set("contratantes", "lojaA", { uid: "lojaA", razaoSocial: "Loja A" }); await set("profissionais", "prom1", { uid: "prom1", nome: "Maria" });
+  await set("solicitacoes", "s1", { uid: "lojaA", promotorUid: "prom1", status: "aceita", loja: "Loja A" });
+  await set("saques", "q1", { uid: "prom1", status: "solicitado", valorCentavos: 5000 }); await set("carteiras", "prom1", { uid: "prom1", pendenteCentavos: 15000, disponivelCentavos: 0 });
+  await set("contestacoes", "c1", { uid: "lojaA", status: "aberta" });
+  let r = await chamar("GET", "/conta/exclusao", { token: "lojaA" }); ok(r); assert.equal(r.json.podeExcluir, false);
+  assert.deepEqual(r.json.motivos.map((m) => m.codigo).sort(), ["contestacao-aberta", "pedido-em-andamento"]);
+  r = await chamar("GET", "/conta/exclusao", { token: "prom1" }); ok(r);
+  assert.deepEqual(r.json.motivos.map((m) => m.codigo).sort(), ["pedido-em-andamento", "repasse-pendente", "saldo-em-custodia"]); assert.match(JSON.stringify(r.json.motivos), /R\$ 150,00/);
+  falha(await EXCLUIR("lojaA"), 409, "exclusao-bloqueada"); falha(await EXCLUIR("prom1"), 409, "exclusao-bloqueada");
+  assert.ok((await get("contratantes", "lojaA")) && (await get("profissionais", "prom1")), "nada foi apagado"); assert.ok(!E.excluidos.has("lojaA") && !E.excluidos.has("prom1"));
+});
+
+t("exclusão de conta: exige a frase de confirmação e login recente; sem login = 401; papel de equipe não se autoexclui", async () => {
+  await set("contratantes", "lojaA", { uid: "lojaA" });
+  falha(await chamar("POST", "/conta/excluir", { body: { confirmacao: "EXCLUIR" } }), 401);
+  falha(await EXCLUIR("lojaA", {}), 400, "confirmacao-invalida"); falha(await EXCLUIR("lojaA", { confirmacao: "talvez" }), 400, "confirmacao-invalida");
+  U.lojaA.auth_time = Math.floor(Date.now() / 1000) - 3600;
+  try { falha(await EXCLUIR("lojaA"), 401, "reautenticar"); } finally { delete U.lojaA.auth_time; }
+  E.claimsStore.lojaB = { role: "loja", is_root: true }; await set("contratantes", "lojaB", { uid: "lojaB" });
+  falha(await EXCLUIR("lojaB"), 403, "exclusao-so-admin"); assert.ok(await get("contratantes", "lojaB"));
+  assert.ok(await get("contratantes", "lojaA") && !E.excluidos.has("lojaA"), "nada foi apagado");
+});
+
+t("exclusão da LOJA: cancela pedido aberto, anonimiza o que fica (pedido, pagamento, nota) e não sobra dado pessoal", async () => {
+  const chamadasMp = []; const fetchAntes = global.fetch; global.fetch = async (url, init = {}) => { chamadasMp.push(`${init.method || "GET"} ${url}`); return { ok: true, json: async () => ({}) }; };
+  try {
+    await set("usuarios", "lojaA", { uid: "lojaA", email: "a@x.com" });
+    await set("contratantes", "lojaA", { uid: "lojaA", razaoSocial: "Mercado do Zé Ltda", documento: "11222333000181", endereco: "Rua Xavier 1", email: "a@x.com" });
+    await set("cartoes", "lojaA", { status: "ativo", ultimos4: "4242" }); await set("cartoes_privado", "lojaA", { uid: "lojaA", mpCustomerId: "cus1", mpCardId: "card1" });
+    await set("push_tokens", "tok1", { uid: "lojaA", token: "tok" });
+    await set("solicitacoes", "sAberta", { uid: "lojaA", status: "aberta", loja: "Mercado do Zé", local: { lat: -22.43, lng: -46.82 } });
+    await set("solicitacoes", "sPaga", { uid: "lojaA", promotorUid: "prom1", promotorNome: "Maria Silva", status: "paga", loja: "Mercado do Zé", local: { lat: -22.43, lng: -46.82 },
+      avaliacao: { estrelas: 5, comentario: "Maria foi ótima" }, valorCentavos: 20000 });
+    await set("solicitacoes_financeiro", "sPaga", { uid: "lojaA", status: "pago" });
+    await set("pagamentos_internos", "sPaga", { uid: "lojaA", promotorUid: "prom1", split: { total: 20000, promotor: 14852 }, status: "aprovado", mpPaymentId: "123" });
+    await set("notas", "n1", { contratanteUid: "lojaA", solicitacaoId: "sPaga", numero: 1, valores: { total: 20000 }, servico: { loja: "Mercado do Zé", data: "2026-12-01" },
+      tomador: { razaoSocial: "Mercado do Zé Ltda", documento: "11222333000181", endereco: "Rua Xavier 1", email: "a@x.com" }, prestador: { nome: "Maria Silva", documento: "***.444.777-**" } });
+    await set("avaliacoes", "sPaga_promotor", { pedidoId: "sPaga", de: "prom1", para: "lojaA", comentario: "Loja organizada" });
+    const r = await EXCLUIR("lojaA"); ok(r); assert.equal(r.json.retencaoAnos, 5);
+    assert.ok(E.excluidos.has("lojaA"), "credencial do Auth removida"); assert.ok(chamadasMp.some((c) => c.startsWith("DELETE") && c.includes("/customers/cus1/cards/card1")), "cartão removido também no Mercado Pago");
+    for (const [c, id] of [["usuarios", "lojaA"], ["contratantes", "lojaA"], ["cartoes", "lojaA"], ["cartoes_privado", "lojaA"], ["push_tokens", "tok1"], ["avaliacoes", "sPaga_promotor"]]) assert.equal(await get(c, id), undefined, `${c} apagado`);
+    const aberta = await get("solicitacoes", "sAberta"); assert.equal(aberta.status, "cancelada"); assert.equal(aberta.uid, "excluido"); assert.equal(aberta.local, undefined);
+    const paga = await get("solicitacoes", "sPaga"); assert.equal(paga.uid, "excluido"); assert.equal(paga.loja, "Estabelecimento excluído"); assert.equal(paga.local, undefined); assert.equal(paga.avaliacao.comentario, "");
+    assert.equal(paga.promotorUid, "prom1", "a outra parte continua com o próprio histórico"); assert.equal(paga.valorCentavos, 20000);
+    assert.ok(anos(paga.retencaoAte) > 4.9 && anos(paga.retencaoAte) < 5.1, "retenção de 5 anos"); assert.ok(paga.anonimizadoEm);
+    const pg = await get("pagamentos_internos", "sPaga"); assert.equal(pg.uid, "excluido"); assert.equal(pg.split.total, 20000); assert.equal(pg.mpPaymentId, "123");
+    assert.equal((await get("solicitacoes_financeiro", "sPaga")).uid, "excluido");
+    const nota = await get("notas", "n1"); assert.equal(nota.contratanteUid, "excluido"); assert.equal(nota.tomador.razaoSocial, "Conta excluída"); assert.equal(nota.tomador.documento, ""); assert.equal(nota.servico.loja, "Estabelecimento excluído"); assert.equal(nota.valores.total, 20000);
+    semRastro("lojaA", "a@x.com", "Mercado do Zé", "11222333000181", "Rua Xavier", "-22.43");
+    const aud = [...E.store.entries()].filter(([k, v]) => k.startsWith("auditoria/") && v.acao === "conta.excluir"); assert.equal(aud.length, 1, "ação auditada"); assert.ok(!JSON.stringify(aud[0][1]).includes("a@x.com"));
+    falha(await chamar("GET", "/conta/exclusao", { token: "lojaA" }), 401);     // a credencial não vale mais
+  } finally { global.fetch = fetchAntes; }
+});
+
+t("exclusão do PRESTADOR: some cadastro, Pix, documentos e GPS; pedido e nota ficam anonimizados; a loja não perde o histórico", async () => {
+  E.claimsStore.prom1 = { role: "promotor", treinado: true };
+  await set("usuarios", "prom1", { uid: "prom1", email: "p@x.com" }); await set("profissionais", "prom1", { uid: "prom1", nome: "Maria Silva", status: "ativo" });
+  await set("profissionais_privado", "prom1", { cpfEnc: "ENC-CPF", pixEnc: "ENC-PIX", telEnc: "ENC-TEL" }); await set("profissionais_perfil", "prom1", { areas: ["Mercearia"] });
+  await set("documentos_identidade", "prom1", { tipo: "rg", status: "aprovado" }); await set("documentos_identidade/prom1/lados", "frente", { enc: "JPEG-CIFRADO" });
+  await set("carteiras", "prom1", { uid: "prom1", pendenteCentavos: 0, disponivelCentavos: 0 }); await set("reputacao", "prom1", { uid: "prom1", nivel: "bronze" }); await set("promotores_online", "prom1", { uid: "prom1", lat: -22.4, lng: -46.8 });
+  await set("saques", "q9", { uid: "prom1", status: "pago", valorCentavos: 14852, pixEnc: "ENC-PIX", pixTipo: "cpf" });
+  await set("lancamentos", "pg_sP_prof", { carteiraUid: "prom1", tipo: "credito", dPendente: 14852, dDisponivel: 0, ator: "prom1" });
+  await set("solicitacoes", "sP", { uid: "lojaB", promotorUid: "prom1", promotorNome: "Maria Silva", status: "paga", loja: "Loja B", checkin: { lat: -22.4, lng: -46.8, precisaoM: 8 }, checkout: { lat: -22.4, lng: -46.8, gondola: "ok" } });
+  await set("presencas", "sP_in", { solicitacaoId: "sP", promotorUid: "prom1", lojaUid: "lojaB", tipo: "checkin", lat: -22.4, lng: -46.8, distanciaM: 20 });
+  await set("fotos_checkout", "sP", { solicitacaoId: "sP", promotorUid: "prom1", lojaUid: "lojaB", bytes: 10 });
+  await set("notas", "n2", { contratanteUid: "lojaB", solicitacaoId: "sP", numero: 2, valores: { total: 20000 }, tomador: { razaoSocial: "Loja B Ltda" }, prestador: { nome: "Maria Silva", documento: "***.444.777-**" } });
+  await set("infracoes", "inf1", { uid: "prom1", tipo: "atraso" }); await set("suporte_conversas", "prom1", { uid: "prom1" }); await set("suporte_mensagens", "m1", { uid: "prom1", texto: "Oi" });
+  await set("vagas_candidaturas", "v1_prom1", { freelancerUid: "prom1", vagaId: "v1" });
+  const r = await EXCLUIR("prom1"); ok(r); assert.ok(E.excluidos.has("prom1"));
+  for (const [c, id] of [["usuarios", "prom1"], ["profissionais", "prom1"], ["profissionais_privado", "prom1"], ["profissionais_perfil", "prom1"], ["documentos_identidade", "prom1"], ["documentos_identidade/prom1/lados", "frente"],
+    ["reputacao", "prom1"], ["promotores_online", "prom1"], ["infracoes", "inf1"], ["suporte_conversas", "prom1"], ["suporte_mensagens", "m1"], ["vagas_candidaturas", "v1_prom1"]]) assert.equal(await get(c, id), undefined, `${c} apagado`);
+  assert.deepEqual(await get("carteiras", "prom1").then((c) => [c.uid, c.pendenteCentavos, !!c.retencaoAte]), ["excluido", 0, true], "carteira: saldo zerado fica como registro financeiro anonimizado");
+  const sq = await get("saques", "q9"); assert.equal(sq.uid, "excluido"); assert.equal(sq.pixEnc, undefined); assert.equal(sq.pixTipo, undefined); assert.equal(sq.valorCentavos, 14852);
+  const ped = await get("solicitacoes", "sP"); assert.equal(ped.promotorUid, "excluido"); assert.equal(ped.promotorNome, undefined); assert.equal(ped.checkin.lat, undefined); assert.equal(ped.checkin.precisaoM, 8); assert.equal(ped.checkout.gondola, "ok"); assert.equal(ped.checkout.lng, undefined);
+  assert.equal(ped.uid, "lojaB", "a loja continua dona do próprio histórico"); assert.ok(ped.retencaoAte);
+  const pr = await get("presencas", "sP_in"); assert.equal(pr.promotorUid, "excluido"); assert.equal(pr.lat, undefined); assert.equal(pr.distanciaM, 20);
+  assert.equal((await get("fotos_checkout", "sP")).promotorUid, "excluido"); assert.equal((await get("lancamentos", "pg_sP_prof")).carteiraUid, "excluido"); assert.equal((await get("lancamentos", "pg_sP_prof")).ator, "excluido");
+  assert.equal((await get("notas", "n2")).prestador.nome, "Prestador excluído"); assert.equal((await get("notas", "n2")).prestador.documento, ""); assert.equal((await get("notas", "n2")).tomador.razaoSocial, "Loja B Ltda");
+  semRastro("prom1", "Maria Silva", "p@x.com", "ENC-PIX", "ENC-CPF", "-22.4");
+});
+
+t("exclusão de conta: a varredura de retenção elimina só o que passou do prazo e exige o segredo do cron", async () => {
+  await set("pagamentos_internos", "velho", { uid: "excluido", split: { total: 1 }, retencaoAte: E.Timestamp.fromMillis(Date.now() - DIA) });
+  await set("notas", "novo", { contratanteUid: "excluido", numero: 9, retencaoAte: E.Timestamp.fromMillis(Date.now() + 365 * DIA) });
+  await set("notas", "ativa", { contratanteUid: "lojaA", numero: 10 });
+  falha(await chamar("POST", "/interno/retencao"), 401); falha(await chamar("POST", "/interno/retencao", { headers: { "x-cron-secret": "errado" } }), 401);
+  const r = await chamar("POST", "/interno/retencao", { headers: { "x-cron-secret": "cron-secreto" } }); ok(r); assert.equal(r.json.eliminados.pagamentos_internos, 1);
+  assert.equal(await get("pagamentos_internos", "velho"), undefined); assert.ok(await get("notas", "novo") && await get("notas", "ativa"), "o que está dentro do prazo (ou nunca foi anonimizado) fica");
+});
+
+t("conta do revisor (Google Play): não cria pedido, não pede chamado relâmpago e não aceita turno real", async () => {
+  E.claimsStore.prom1 = { role: "promotor", treinado: true };
+  await set("contratantes", "lojaA", { uid: "lojaA", razaoSocial: "Conta de teste Google Play (loja)", contaRevisor: true }); await set("cartoes", "lojaA", { status: "ativo" });
+  await set("profissionais", "prom1", { uid: "prom1", status: "ativo", treinamentoOk: true, contaRevisor: true });
+  falha(await chamar("POST", "/criarPedido", { token: "lojaA", body: {} }), 403, "conta-demonstracao");
+  falha(await chamar("POST", "/criarRuptura", { token: "lojaA", body: {} }), 403, "conta-demonstracao");
+  falha(await chamar("POST", "/aceitarTurno", { token: "prom1", body: { solicitacaoId: "qualquer1" } }), 403, "conta-demonstracao");
+  await set("contratantes", "lojaA", { uid: "lojaA", razaoSocial: "Loja comum" });                   // sem a marca, o fluxo segue o caminho normal (aqui: erro de validação, não 403)
+  assert.notEqual((await chamar("POST", "/criarPedido", { token: "lojaA", body: {} })).json?.codigo, "conta-demonstracao");
 });
 
 (async () => {

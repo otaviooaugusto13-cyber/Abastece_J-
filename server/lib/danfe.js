@@ -89,7 +89,7 @@ function montarDocumento(nota, { id, empresa, segredo, via = 1, estornado = fals
     marcaDagua: !fiscal ? "SEM VALOR FISCAL" : homolog ? "HOMOLOGAÇÃO — SEM VALOR FISCAL" : "",
     estornado: !!estornado,
     via, emitidoAgora: new Date().toISOString(),
-    emitente: { razaoSocial: empresa.razaoSocial, cnpj: empresa.cnpj, cidade: empresa.cidade, email: empresa.email },
+    emitente: { tipo: empresa.tipo, razaoSocial: empresa.razaoSocial, documentoRotulo: empresa.documentoRotulo, documento: empresa.documento, cidade: empresa.cidade, email: empresa.email },
     identificacao: {
       numero: nota.numero, numeroFmt: nota.numeroFmt || String(nota.numero).padStart(6, "0"), serie: nota.serie || "A1", emissao: isoDe(nota.emitidaEm),
       natureza: "Intermediação e prestação de serviço de reposição/abastecimento em ponto de venda", tipo: nota.tipo || "nota_servico_plataforma"

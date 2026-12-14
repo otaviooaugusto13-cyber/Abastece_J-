@@ -3,7 +3,7 @@
 const { paraCSV, dinheiro, dataBR } = require("../lib/csv");
 
 module.exports = (app, x) => {
-  const { db, admin, FieldValue, auth, V, C, S, Cripto, Falha, envelope, limitar, carteira, treinamento, categorias, habilitacao, suporte, mp, CRON_SECRET, ti } = x;
+  const { db, admin, FieldValue, auth, V, C, S, Cripto, Falha, envelope, limitar, carteira, treinamento, categorias, habilitacao, suporte, mp, CRON_SECRET, ti, exclusao } = x;
   const PAGINA = { loja: "index.html", promotor: "promotor.html" };
   /** Registra a mensagem no chat do usuário e avisa o aparelho dele (push é melhor esforço). */
   const avisarNoChat = async (req, uid, tipo, texto) => { await suporte.postar({ uid, de: "suporte", texto, autorUid: req.usuario.uid, dica: tipo }); await suporte.enviarPush({ uid, titulo: "Suporte Abastece Já", corpo: texto, url: `${PAGINA[tipo]}?suporte=1` }); };
@@ -230,6 +230,7 @@ module.exports = (app, x) => {
     if (tipo === "promotor") for (const m of await db.collection("treinamento_progresso").where("uid", "==", uid).get().then((q) => q.docs)) lote.delete(m.ref);
     for (const [c, id] of apagar) lote.delete(db.collection(c).doc(id));
     await lote.commit();
+    await exclusao.concluir(uid);                                     // mesma regra da exclusão pelo titular: anonimiza pedidos/pagamentos/notas e apaga o resto (Pix, GPS, push, suporte…)
     if (conta) { try { await admin.auth().deleteUser(uid); } catch (e) { if (e.code !== "auth/user-not-found") throw new Falha(500, "Dados removidos, mas a credencial do Auth não pôde ser apagada. Repita a exclusão para concluir.", "auth-pendente"); } }
     await auth.auditar(req, `admin.${tipo}.excluir`, uid, { motivo, pedidosCancelados: canceladas.length, authRemovido: !!conta });
     res.json({ ok: true, pedidosCancelados: canceladas.length });

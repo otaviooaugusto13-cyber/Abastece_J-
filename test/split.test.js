@@ -3,10 +3,19 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import * as cfg from "../config.js";
 import * as core from "../core.js";
+import fs from "node:fs";
+import { execFileSync } from "node:child_process";
 const require = createRequire(import.meta.url);
 const srv = require("../server/split.js"), SC = require("../server/lib/config.js");
 
 assert.deepEqual(cfg.EMPRESA, SC.EMPRESA, "EMPRESA diverge entre config.js e server/lib/config.js (emitente do comprovante)");
+// Fonte única: empresa.json. O espelho do navegador (empresa-dados.js) é gerado; fora de sincronia = erro com a instrução de correção.
+assert.deepEqual(cfg.EMPRESA, JSON.parse(fs.readFileSync(new URL("../empresa.json", import.meta.url), "utf8")), "config.js não reflete empresa.json");
+execFileSync(process.execPath, [new URL("../scripts/sincronizar-empresa.js", import.meta.url).pathname, "--check"], { stdio: "pipe" });
+assert.ok(!JSON.stringify(cfg.EMPRESA).match(/00\.000\.000|\d{3}\.\d{3}\.\d{3}-\d{2}/), "nenhum CNPJ de exemplo nem CPF completo nos dados públicos");
+assert.equal(cfg.EMPRESA.responsavel, "Otávio Augusto Moreira Tellini", "grafia do sobrenome");
+assert.equal(cfg.EMAIL_PRIVACIDADE, SC.EMAIL_PRIVACIDADE, "e-mail do encarregado LGPD: uma única constante");
+assert.equal(SC.RETENCAO_FINANCEIRA_ANOS, cfg.EMPRESA.retencaoFinanceiraAnos, "prazo de retenção: uma única fonte (empresa.json)"); assert.ok(Number.isInteger(SC.RETENCAO_FINANCEIRA_ANOS) && SC.RETENCAO_FINANCEIRA_ANOS >= 1);
 
 // 1) constantes idênticas entre navegador e servidor
 assert.deepEqual(cfg.MP_TAXAS_BPS, srv.MP_TAXAS_BPS, "MP_TAXAS_BPS diverge"); assert.equal(cfg.TURNOS_SEM_TAXA, srv.TURNOS_SEM_TAXA); assert.equal(cfg.MP_FALLBACK_BPS, srv.MP_FALLBACK_BPS);
@@ -78,7 +87,7 @@ assert.equal(core.valorPromotor({}), core.calcularDiaria().promotor); assert.equ
 // 8) Termos: informam diária, comissão, repasse, idade e treinamento — e só eles discriminam isso
 for (const perfil of ["loja", "promotor"]) { const t = core.textoTermos(perfil); assert.ok(t.includes("R$") && /200,00/.test(t) && /148,52/.test(t) && /142,50/.test(t) && /0,99%/.test(t) && /4,98%/.test(t) && /4 a 7 horas|4 a 7/.test(t), perfil); }
 // Termos: numeração sequencial limpa (1., 2., 3.…), sem "6-A" e sem cláusula sem número
-for (const perfil of ["loja", "promotor"]) { const t = core.textoTermos(perfil), nums = [...t.matchAll(/<strong>(\d+)\.\s/g)].map((m) => Number(m[1])); assert.ok(nums.length >= 10, perfil); nums.forEach((n, i) => assert.equal(n, i + 1, `numeração quebrada em ${perfil}`)); assert.ok(!/\d-[A-Z]\./.test(t), "6-A"); assert.equal(t.split("<br><br>").length, nums.length, "cláusula sem número"); for (const k of [/Região de atendimento/, /cancelamento/i, /Como e quando o promotor recebe|Pagamento\./, /Privacidade/]) assert.match(t, k, perfil); }
+for (const perfil of ["loja", "promotor"]) { const t = core.textoTermos(perfil), nums = [...t.matchAll(/<strong>(\d+)\.\s/g)].map((m) => Number(m[1])); assert.ok(nums.length >= 10, perfil); nums.forEach((n, i) => assert.equal(n, i + 1, `numeração quebrada em ${perfil}`)); assert.ok(!/\d-[A-Z]\./.test(t), "6-A"); assert.equal(t.split("<br><br>").length, nums.length, "cláusula sem número"); for (const k of [/Região de atendimento/, /cancelamento/i, /Como e quando o promotor recebe|Pagamento em custódia e repasse|Pagamento\./, /Privacidade/]) assert.match(t, k, perfil); }
 assert.match(core.textoTermos("promotor"), /PRATICAMENTE/); assert.match(core.textoTermos("promotor"), /16 anos/);
 assert.equal(core.esc("<img onerror=alert(1)>"), "&lt;img onerror=alert(1)&gt;");
 
@@ -114,7 +123,8 @@ for (const [n, id] of [[0, "bronze"], [29, "bronze"], [30, "prata"], [89, "prata
 for (const n of ["bronze", "prata", "ouro", "platina"]) for (const b of [0, 3000]) assert.deepEqual(core.calcularDiaria(n, b), srv.calcularDiaria(srv.PADRAO, n, b), `calcularDiaria ${n}/${b}`);
 assert.equal(cfg.GEO_RAIO_METROS, SC.GEO.RAIO_METROS); assert.equal(cfg.VIDAS_MAX, SC.VIDAS_MAX); assert.equal(cfg.CANCELAMENTO_TARDIO_HORAS, SC.CANCELAMENTO_TARDIO_HORAS);
 assert.deepEqual(cfg.BONUS_RUPTURA_CENTAVOS, SC.RUPTURA.BONUS_OPCOES_CENTAVOS);
-for (const perfil of ["loja", "promotor"]) { const t = core.textoTermos(perfil); assert.match(t, /Platina 10%/); assert.match(t, /advertência/); assert.match(t, /100 m|foto/); }
+// Os Termos reescritos falam em perda de prioridade/suspensão (não mais em "advertência").
+for (const perfil of ["loja", "promotor"]) { const t = core.textoTermos(perfil); assert.match(t, /Platina 10%/); assert.match(t, /prioridade/); assert.match(t, /100 m|foto/); }
 
 
 // 7) NENHUMA rota da API pode escapar da regra de "sem cache" (servidor) nem do bypass do service worker (GET).

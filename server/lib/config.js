@@ -5,8 +5,9 @@ const inteiro = (v, padrao) => { const n = Number.parseInt(v, 10); return Number
 module.exports = {
   PRODUCAO,
 
-  // Emitente dos comprovantes. Espelho de EMPRESA em ../../config.js (test/split.test.js confere).
-  EMPRESA: { razaoSocial: "ABASTECE JÁ INTERMEDIAÇÃO DE SERVIÇOS LTDA", cnpj: "00.000.000/0001-00", cidade: "Itapira / SP", email: "otaviooaugusto13@gmail.com" },
+  // Dados públicos da empresa: FONTE ÚNICA em ../../empresa.json (lib/empresa.js). O CPF/CNPJ completo vem de EMPRESA_DOCUMENTO.
+  EMPRESA: require("./empresa").publicos(),
+  EMAIL_PRIVACIDADE: require("./empresa").EMAIL_PRIVACIDADE,   // canal do encarregado (LGPD) — uma única constante
 
   // ---- Setores de reposição (espelho de SETORES em ../../core.js; test/split.test.js confere) ----
   SETORES: ["Mercearia", "Hortifruti / FLV", "Frios & Laticínios", "Padaria", "Depósito", "Degustação", "Bebidas", "Auditoria / Inventário", "Montagem de ilhas"],
@@ -131,6 +132,10 @@ module.exports = {
   MP_PAYOUT_ATIVO: ["1", "true", "sim"].includes(String(process.env.MP_PAYOUT_ATIVO || "").toLowerCase()),
 
   // ---- Segurança ----
+  // Retenção dos registros financeiros ANONIMIZADOS após a exclusão da conta (pedido, pagamento, nota, livro-razão, saque).
+  // ÚNICO lugar do prazo: retencaoFinanceiraAnos em ../../empresa.json (a página pública /excluir-conta.html lê o mesmo valor). Padrão 5 anos,
+  // proposta a confirmar com contador/advogado.
+  RETENCAO_FINANCEIRA_ANOS: require("./empresa").publicos().retencaoFinanceiraAnos,
   AUTH_RECENTE_SEG: 300,       // operações sensíveis exigem login nos últimos 5 min
   ADMIN_EXIGE_MFA: ["1", "true"].includes(String(process.env.ADMIN_EXIGE_MFA || "").toLowerCase()),
   BODY_LIMITE: "20kb",

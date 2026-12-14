@@ -1,0 +1,36 @@
+# Integração contínua: roda TODOS os testes a cada push e pull request. O Render só publica se estes checks passarem
+# (render.yaml: autoDeployTrigger: checksPass). Se algo falhar, o deploy NÃO acontece e o site continua na versão anterior.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - name: Dependências (raiz e servidor)
+        run: |
+          npm ci
+          npm --prefix server ci
+      - name: Testes (empresa, split, backend, TI, documentos…)
+        run: npm test
+      - name: Testes de interface
+        run: npm run test:ui
+      - name: Integridade de arquivos e referências
+        run: node scripts/verificar-integridade.mjs
+        continue-on-error: true      # hoje acusa 3 avisos antigos (falsos positivos de export e um script inexistente); passe a bloquear quando zerar
+      - name: Auditoria de dependências do servidor (informativa)
+        run: npm --prefix server audit --omit=dev --audit-level=high
+        continue-on-error: true

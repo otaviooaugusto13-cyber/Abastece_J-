@@ -46,7 +46,7 @@ function render(d) {
         ${d.estornado ? `<div class="estorno" role="alert">PAGAMENTO ESTORNADO — este comprovante não tem mais efeito.</div>` : ""}
 
         <section class="bl cab" aria-label="Identificação"><div class="lin">
-            <div class="c emit"><div class="razao">${esc(d.emitente.razaoSocial)}</div><span class="r">CNPJ</span><span class="v n">${esc(d.emitente.cnpj)}</span><span class="r" style="margin-top:1mm">Cidade</span><span class="v n">${esc(d.emitente.cidade)}</span><span class="r" style="margin-top:1mm">E-mail</span><span class="v n">${esc(d.emitente.email)}</span></div>
+            <div class="c emit"><div class="razao">${esc(d.emitente.razaoSocial)}</div><span class="r">${esc(d.emitente.documentoRotulo || "Documento")}</span><span class="v n">${esc(d.emitente.documento)}</span><span class="r" style="margin-top:1mm">Cidade</span><span class="v n">${esc(d.emitente.cidade)}</span><span class="r" style="margin-top:1mm">E-mail</span><span class="v n">${esc(d.emitente.email)}</span></div>
             <div class="c doc"><div class="tit">${esc(d.titulo).replace(" DE ", "<br>DE ")}</div><div class="sub">${esc(d.subtitulo)}</div><div class="num">Nº ${esc(i.numeroFmt)}</div><div class="v">SÉRIE ${esc(i.serie)}</div><div class="v">${d.via}ª VIA</div><div style="margin-top:1mm"><span class="selo-pg">${d.estornado ? "ESTORNADO" : "PAGO"}</span></div></div>
         </div></section>
 

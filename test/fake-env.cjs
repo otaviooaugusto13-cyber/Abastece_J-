@@ -13,6 +13,11 @@ const clone = (v) => (v instanceof Timestamp ? v : Array.isArray(v) ? v.map(clon
 function aplicar(prev, dados, merge) {
   const out = merge ? clone(prev || {}) : {};
   for (const [k, v] of Object.entries(dados)) {
+    if (merge && k.includes(".")) {            // update({ "a.b": x }) = caminho aninhado, como no Firestore real
+      const ps = k.split("."); let o = out; for (const p of ps.slice(0, -1)) { if (!plano(o[p])) o[p] = {}; o = o[p]; }
+      const u = ps[ps.length - 1]; if (v === DEL) delete o[u]; else o[u] = v === SERVER_TS ? Timestamp.now() : v && v.__s === "inc" ? (o[u] || 0) + v.n : clone(v);
+      continue;
+    }
     if (v === SERVER_TS) out[k] = Timestamp.now(); else if (v === DEL) delete out[k];
     else if (v && v.__s === "inc") out[k] = (out[k] || 0) + v.n;
     else if (plano(v) && merge && plano(out[k])) out[k] = aplicar(out[k], v, true); else out[k] = clone(v);

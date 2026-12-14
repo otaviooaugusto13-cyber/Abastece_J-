@@ -44,6 +44,7 @@ module.exports = (app, x) => {
     for (const d of (await db.collection("reputacao").where("papel", "==", "promotor").limit(1000).get()).docs) {
       const r = d.data(); if (r.nivel && r.nivel !== "bronze" && reputacao.calcularInatividade(r).periodos) { await reputacao.avaliarInatividade(d.id); rebaixados++; }
     }
-    res.json({ liberacao, ...faltas, ...rupturas, rebaixados, vagasEncerradas });
+    let retencao = null; try { retencao = await x.exclusao.varrerRetencao(); } catch (e) { console.error("retenção:", e.message); }     // elimina registros anonimizados que passaram do prazo; nunca derruba a manutenção
+    res.json({ liberacao, ...faltas, ...rupturas, rebaixados, vagasEncerradas, retencao });
   }));
 };

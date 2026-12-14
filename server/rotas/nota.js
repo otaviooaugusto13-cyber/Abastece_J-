@@ -1,6 +1,7 @@
 // Comprovante de serviço (layout DANFE simplificado): emissão sob demanda para a loja + verificação pública de autenticidade.
 // Os valores vêm do snapshot gravado no momento do pagamento (notas/{id}: imutável); o estado do pagamento (estornado) é lido ao vivo.
 const { montarDocumento, codigoVerificacao, iguais } = require("../lib/danfe");
+const Empresa = require("../lib/empresa");
 module.exports = (app, x) => {
   const { db, FieldValue, auth, V, C, Falha, envelope, limitar } = x;
   const SEGREDO = process.env.NOTA_HMAC_KEY || process.env.BLIND_INDEX_KEY || "";
@@ -11,6 +12,7 @@ module.exports = (app, x) => {
     const id = V.idDoc(req.params.id, "id"), ref = db.collection("notas").doc(id), u = req.usuario;
     const antes = (await ref.get()).data();
     if (!antes || (u.role !== "admin" && antes.contratanteUid !== u.uid)) throw nao();          // 404 também para nota alheia: não revela que existe
+    const emitente = Empresa.emitente();        // sem dados reais do emitente (CPF/CNPJ válido em EMPRESA_DOCUMENTO), nada é emitido nem contado como via
     const pagRef = db.collection("pagamentos_internos").doc(String(antes.solicitacaoId || "_"));
     const { nota, pag } = await db.runTransaction(async (tx) => {
       const [n, p] = await Promise.all([tx.get(ref), tx.get(pagRef)]), nota = n.data();
@@ -18,7 +20,7 @@ module.exports = (app, x) => {
       tx.update(ref, { emissoes: (nota.emissoes || 0) + 1, ultimaEmissaoEm: FieldValue.serverTimestamp(), ultimaEmissaoPor: u.uid });
       return { nota: { ...nota, emissoes: (nota.emissoes || 0) + 1 }, pag: p.data() };
     });
-    const doc = montarDocumento(nota, { id, empresa: C.EMPRESA, segredo: SEGREDO, via: nota.emissoes, estornado: pag?.status === "estornado" });
+    const doc = montarDocumento(nota, { id, empresa: emitente, segredo: SEGREDO, via: nota.emissoes, estornado: pag?.status === "estornado" });
     await auth.auditar(req, "nota.emitir", id, { via: nota.emissoes });
     res.json({ id, ...doc });
   }));

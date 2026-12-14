@@ -7,6 +7,7 @@ services:
     buildCommand: npm install && cd ../cs/web && npm install --include=dev && npm run build   # painel de CS & B2B (React) → ../cs-app, servido em /painel-cs
     startCommand: npm start
     plan: free
+    autoDeployTrigger: checksPass   # só publica depois que o CI do GitHub (.github/workflows/ci.yml) passar; teste quebrado = deploy bloqueado
     healthCheckPath: /saude
     envVars:
       - key: AMBIENTE
@@ -38,6 +39,8 @@ services:
       - key: DATA_ENCRYPTION_KEY_ID
         sync: false
       - key: BLIND_INDEX_KEY
+        sync: false
+      - key: EMPRESA_DOCUMENTO      # CPF (ou CNPJ) COMPLETO do emitente dos comprovantes, só números. Sem um documento válido o comprovante NÃO é emitido (409). Nunca vai para o Git
         sync: false
       - key: CRON_SECRET             # agendador chama POST /interno/liberar com x-cron-secret
         sync: false

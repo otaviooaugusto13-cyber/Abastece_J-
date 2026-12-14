@@ -7,7 +7,12 @@ module.exports = (app, x) => {
   // Pré-cadastro de cartão (tokenização) é exigido por padrão. EXIGE_CARTAO_CADASTRADO=0 desliga a trava (o pagamento usa o Checkout Pro,
   // em que o cartão/Pix é digitado no Mercado Pago): útil se a API de cartões do Mercado Pago ficar fora do ar e travar os pedidos.
   const EXIGE_CARTAO = !["0", "false", "nao", "não"].includes(String(process.env.EXIGE_CARTAO_CADASTRADO ?? "1").trim().toLowerCase());
+  /** Contas do revisor do Google Play (scripts/criar-contas-revisor.js) existem só para navegar: nunca criam, aceitam nem pagam serviço real. */
+  async function bloquearContaRevisor(colecao, uid) {
+    if ((await db.collection(colecao).doc(uid).get()).data()?.contaRevisor === true) throw new Falha(403, "Esta é uma conta de demonstração: ela não cria, aceita nem paga serviços reais.", "conta-demonstracao");
+  }
   async function exigirCartao(uid) {
+    await bloquearContaRevisor("contratantes", uid);                  // cobre criarPedido e criarRuptura (ambos passam por aqui)
     if (!EXIGE_CARTAO) return;
     const c = await db.collection("cartoes").doc(uid).get();
     if (!c.exists || c.data().status !== "ativo") throw new Falha(402, "Cadastre um cartão de crédito válido para solicitar ou pagar serviços.", "cartao-obrigatorio");
@@ -150,6 +155,7 @@ module.exports = (app, x) => {
   // ---------- Aceitar turno (profissional) ----------
   app.post("/aceitarTurno", porUsuario("aceite", 30), auth.exigir("promotor"), envelope(async (req, res) => {
     const u = req.usuario, sid = V.idDoc(req.body?.solicitacaoId, "solicitacaoId");
+    await bloquearContaRevisor("profissionais", u.uid);
     const sRef = db.collection("solicitacoes").doc(sid), profRef = db.collection("profissionais").doc(u.uid);
     const previa = (await sRef.get()).data();
     if (!previa) throw new Falha(404, "Pedido não encontrado.", "nao-encontrado");

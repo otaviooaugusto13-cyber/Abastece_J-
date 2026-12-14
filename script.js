@@ -11,6 +11,7 @@ import { ligarSeletorDeModo, modoSalvo, gravarModo, termosAceitos, gravarTermos 
 import { pintarRecado } from "./recado.js";
 import { iniciarSuporte, pararSuporte, abrirSuporte, chatDisponivel } from "./suporte.js";
 import { ligarBotaoSuporte } from "./suporte-canais.js";
+import "./excluir-conta.js";             // "Excluir minha conta" (LGPD / Google Play)
 import "./presenca.js";                       // contador de usuários online (painel de TI)
 import { ativarPush, desativarPush } from "./push.js";
 import { configPagamento, carregarConfigPagamento } from "./pagamento-config.js";
