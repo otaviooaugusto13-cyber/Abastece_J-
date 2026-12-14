@@ -163,12 +163,12 @@ export function Nps({ c }: { c: Ctx }) {
 
 // ───────── 15) Exportador executivo ─────────
 export function Exportar({ c }: { c: Ctx }) {
-  const [formato, setFormato] = useState("pptx"), [aud, setAud] = useState(c.redeId ? "cliente" : "interno"), [ocupado, setOcupado] = useState(false);
+  const [formato, setFormato] = useState("html"), [aud, setAud] = useState(c.redeId ? "cliente" : "interno"), [ocupado, setOcupado] = useState(false);
   const rede = c.redes.find((r) => r.id === c.redeId);
   return <Card titulo="Relatório executivo para reunião"><div className="cs-form">
     <label>Escopo<input readOnly value={rede ? rede.nome : "Todas as redes (use o filtro do topo para escolher uma)"} /></label>
     <label>Período<input readOnly value={`Últimos ${c.dias} dias`} /></label>
-    <label>Formato<select value={formato} onChange={(e) => setFormato(e.target.value)}><option value="pptx">PowerPoint (.pptx)</option><option value="html">Página/PDF (imprimir)</option><option value="csv">Planilha (.csv)</option></select></label>
+    <label>Formato<select value={formato} onChange={(e) => setFormato(e.target.value)}><option value="html">Página/PDF (imprimir)</option><option value="csv">Planilha (.csv)</option></select></label>
     <label>Para quem<select value={aud} onChange={(e) => setAud(e.target.value)}><option value="cliente" disabled={!c.redeId}>Cliente (sem churn nem dados internos)</option><option value="interno">Interno (inclui contas e churn)</option></select></label>
     <button className="ouro" disabled={ocupado || (aud === "cliente" && !c.redeId)} onClick={() => { setOcupado(true); c.api.baixar(`/cs/exportar${qs(c, `&formato=${formato}&audiencia=${aud}`)}`, `resultados.${formato}`).then(() => c.avisar("ok", "Relatório gerado.")).catch(falhar(c)).finally(() => setOcupado(false)); }}>{ocupado ? "Gerando…" : "Gerar e baixar"}</button></div>
     <p className="cs-nota">O relatório do cliente traz só valores que a própria loja paga; nunca repasse, comissão ou nomes de promotores. Para PDF, abra o HTML e use Imprimir → Salvar como PDF.</p></Card>;

@@ -1,5 +1,5 @@
 // Bateria do módulo CS & B2B: agregações puras (fill rate, vagas, CSAT, pontualidade, ROI, ruptura, churn, faturamento, NPS, setores, escopo),
-// exportador (CSV/HTML/PPTX) e as rotas /cs/* (RBAC, ficha, fotos, faturamento, recorrências, NPS, cron, auditoria). Sem rede (ver fake-env.cjs).
+// exportador (CSV/HTML) e as rotas /cs/* (RBAC, ficha, fotos, faturamento, recorrências, NPS, cron, auditoria). Sem rede (ver fake-env.cjs).
 const crypto = require("node:crypto");
 process.env.AMBIENTE = "teste"; process.env.MODO_TESTE = "1"; process.env.APP_URL = "https://app.exemplo.com";
 process.env.MP_ACCESS_TOKEN = "APP_USR-teste"; process.env.MP_WEBHOOK_SECRET = "segredo-webhook"; process.env.CRON_SECRET = "cron-secreto";
@@ -62,18 +62,17 @@ t("Pontualidade: tolerância configurável e ranking de promotores (piores prime
   assert.deepEqual(p.promotores.map((x) => [x.nome, x.pct]), [["Ana L.", 50], ["Bruno D.", 100]]);
   assert.equal(A.pontualidade(ps, A.janelaDe(30, AGORA, 0)).pontuais, 2, "tolerância 0 min é mais rígida");
 });
-t("ROI: contratados equivalentes pela semana de PICO de cada loja (mín. 1); economia pode ser calculada mês a mês", () => {
+t("Custo por serviço: gasto ÷ serviços concluídos e ÷ horas, mês a mês, sem comparar com contratação fixa; mês sem serviço fica nulo", () => {
   const out = "2026-10";
   const ps = [P1({ data: "2026-10-05" }), P1({ data: "2026-10-06" }), P1({ data: "2026-10-12" }), ...Array.from({ length: 10 }, () => P1({ uid: "lojaB", data: "2026-10-07" }))];
   const r = A.roi(ps, P, AGORA), m = r.meses.find((x) => x.mes === out);
   assert.equal(r.meses.length, A.MESES_ROI); assert.equal(m.parcial, false);
   assert.equal(m.turnos, 13); assert.equal(m.horas, 52); assert.equal(m.lojasAtivas, 2);
-  assert.equal(m.contratadosEquivalentes, 3, "A: pico 8h → 1; B: pico 40h/35,2h → 2");
-  assert.equal(m.onDemandCentavos, 260000); assert.equal(m.fixoEquivalenteCentavos, 1080000); assert.equal(m.economiaCentavos, 820000); assert.equal(m.economiaPct, 75.9);
-  const nov = r.meses.find((x) => x.mes === "2026-11"); assert.equal(nov.parcial, true);
-  // loja de uso pesado e contínuo: economia NEGATIVA aparece como é (sem maquiar)
-  const pesado = Array.from({ length: 5 }, (_, i) => P1({ data: A.somaDias("2026-09-07", i) }));
-  assert.ok(A.roi(pesado.map((p) => ({ ...p, totalCentavos: 90000 })), P, AGORA).acumulado.economiaCentavos < 0);
+  assert.equal(m.gastoCentavos, 260000); assert.equal(m.custoPorServicoCentavos, 20000); assert.equal(m.custoPorHoraCentavos, 5000);
+  const nov = r.meses.find((x) => x.mes === "2026-11"); assert.equal(nov.parcial, true); assert.equal(nov.custoPorServicoCentavos, null, "sem serviço concluído: nulo, nunca zero inventado");
+  assert.equal(r.acumulado.servicos, 13); assert.equal(r.acumulado.custoPorServicoCentavos, 20000);
+  for (const k of ["fixoEquivalenteCentavos", "economiaCentavos", "contratadosEquivalentes", "premissas"]) assert.ok(!(k in m) && !(k in r.acumulado) && !(k in r), `campo de contratação fixa voltou: ${k}`);
+  assert.equal(A.roi([], P, AGORA).acumulado.custoPorServicoCentavos, null);
 });
 t("Ruptura evitada: confirmadas (relâmpago) + estimadas (taxa × reposições cheias); dinheiro só se a premissa existir", () => {
   const ps = [...Array.from({ length: 3 }, () => P1({ tipo: "ruptura" })), ...Array.from({ length: 6 }, () => P1({})), ...Array.from({ length: 2 }, () => P1({ gondola: "parcial" }))];
@@ -154,9 +153,13 @@ t("Exportador HTML: escapa tudo que vem de dados e é autossuficiente (sem scrip
   assert.ok(!h.includes("<img src=x") && h.includes("&lt;img")); assert.ok(!/<script|https?:\/\/(?!www\.w3\.org)/.test(h.replace(/http:\/\/x/g, "")), "sem scripts nem URLs externas");
   assert.ok(h.includes("Resumo executivo") && h.includes("Lojas da rede"));
 });
-t("Exportador PPTX gera um .pptx válido (zip) — pulado se pptxgenjs não estiver instalado", async () => {
-  try { require.resolve("pptxgenjs"); } catch { console.log("   (pptxgenjs ausente: teste pulado)"); return; }
-  for (const aud of ["interno", "cliente"]) { const b = Buffer.from(await R.gerarPPTX(dadosRelatorio(aud))); assert.equal(b.subarray(0, 2).toString(), "PK"); assert.ok(b.length > 20_000); }
+t("Relatório usa custo por serviço e não fala em contratados fixos, jornada nem custo por contratado", () => {
+  for (const aud of ["interno", "cliente"]) {
+    const h = R.gerarHTML(dadosRelatorio(aud)), c = R.gerarCSV(dadosRelatorio(aud));
+    assert.ok(h.includes("Custo por serviço"), "seção nova ausente");
+    assert.ok(!/contratad|jornada|CLT|sal[aá]rio|encargos/i.test(h + c), "vocabulário de vínculo no relatório");
+  }
+  assert.ok(!R.gerarPPTX, "a exportação em PowerPoint foi removida");
 });
 
 // ======================= rotas =======================
@@ -335,7 +338,7 @@ t("Parâmetros: validação de limites, persistência e efeito imediato no churn
 t("Exportar pela API: cliente exige rede; CSV/HTML com cabeçalhos de download; auditoria registra", async () => {
   reset(); await seedLoja("lojaA", "Mercado Alfa"); await seedPedido("a1", { uid: "lojaA" }); const r = (await chamar("POST", "/cs/redes", { token: "adm", body: { nome: "Rede Alfa" } })).json.id;
   await chamar("PUT", `/cs/redes/${r}/lojas`, { token: "adm", body: { adicionar: ["lojaA"] } }); ctx.cs.invalidar();
-  falha(await chamar("GET", "/cs/exportar?formato=html&audiencia=cliente", { token: "adm" }), 400, "dados-invalidos"); falha(await chamar("GET", "/cs/exportar?formato=exe", { token: "adm" }), 400, "dados-invalidos");
+  falha(await chamar("GET", "/cs/exportar?formato=html&audiencia=cliente", { token: "adm" }), 400, "dados-invalidos"); falha(await chamar("GET", "/cs/exportar?formato=exe", { token: "adm" }), 400, "dados-invalidos"); falha(await chamar("GET", "/cs/exportar?formato=pptx", { token: "adm" }), 400, "dados-invalidos");
   const h = await chamar("GET", `/cs/exportar?formato=html&redeId=${r}`, { token: "adm" }); ok(h); assert.match(h.h["Content-Disposition"], /attachment; filename="abastece-ja-.*\.html"/); assert.ok(h.texto.includes("Rede Alfa") && !h.texto.includes("Contas-chave"));
   const csv = await chamar("GET", "/cs/exportar?formato=csv", { token: "adm" }); ok(csv); assert.match(csv.h["Content-Type"], /text\/csv/); assert.ok(csv.texto.includes("CONTAS"));
   const aud = (await todos("auditoria")).map((a) => a.acao); for (const a of ["cs.rede.criar", "cs.rede.lojas", "cs.exportar"]) assert.ok(aud.includes(a), `auditoria sem ${a}`);

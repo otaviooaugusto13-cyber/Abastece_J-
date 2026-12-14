@@ -46,7 +46,7 @@ const servico_1 = require("./servico");
 const R = __importStar(require("./relatorio"));
 const agregacao_1 = require("./agregacao");
 const ms = (t) => (t == null ? 0 : typeof t === "number" ? t : typeof t.toMillis === "function" ? t.toMillis() : 0);
-const MIME = { pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", html: "text/html; charset=utf-8", csv: "text/csv; charset=utf-8" };
+const MIME = { html: "text/html; charset=utf-8", csv: "text/csv; charset=utf-8" };
 module.exports = function registrarRotasCS(app, x) {
     const { db, express, FieldValue, Timestamp, auth, V, C, Falha, envelope, limitar, Cripto, Img, CRON_SECRET } = x;
     const svc = (0, servico_1.criarServicoCS)(x), col = (n) => db.collection(n), G = globalThis;
@@ -281,24 +281,13 @@ module.exports = function registrarRotasCS(app, x) {
     }));
     // ───────────────────────── exportador executivo ─────────────────────────
     app.get("/cs/exportar", ...ADM("csexp", 12), envelope(async (req, res) => {
-        const dias = periodo(req.query), redeId = await redeOpc(req.query), formato = V.opcao(String(req.query.formato || "pptx"), ["pptx", "html", "csv"], "formato");
+        const dias = periodo(req.query), redeId = await redeOpc(req.query), formato = V.opcao(String(req.query.formato || "html"), ["html", "csv"], "formato");
         const audiencia = V.opcao(String(req.query.audiencia || (redeId ? "cliente" : "interno")), ["cliente", "interno"], "audiência");
         if (audiencia === "cliente" && !redeId)
             throw new Falha(400, "Escolha uma rede para gerar o relatório do cliente.", "dados-invalidos");
         const [painel, contas, marcas, faturamento] = await Promise.all([svc.painel(dias, redeId), svc.contas(dias), svc.marcasPor(dias, redeId), audiencia === "interno" ? svc.faturamentoPor(redeId) : Promise.resolve([])]);
         const dados = { painel, contas: contas.filter((c) => !redeId || c.redeId === redeId), marcas, faturamento, audiencia };
-        let corpo;
-        if (formato === "pptx") {
-            try {
-                corpo = G.Buffer.from(await R.gerarPPTX(dados));
-            }
-            catch (e) {
-                console.error("pptx:", e?.message);
-                throw new Falha(501, "Exportação PPTX indisponível: instale a dependência pptxgenjs no servidor.", "pptx-indisponivel");
-            }
-        }
-        else
-            corpo = formato === "html" ? R.gerarHTML(dados) : R.gerarCSV(dados);
+        const corpo = formato === "html" ? R.gerarHTML(dados) : R.gerarCSV(dados);
         await auth.auditar(req, "cs.exportar", redeId || "geral", { formato, audiencia, dias });
         res.setHeader("Content-Type", MIME[formato]);
         res.setHeader("Content-Disposition", `attachment; filename="${R.nomeArquivo(dados, formato)}"`);

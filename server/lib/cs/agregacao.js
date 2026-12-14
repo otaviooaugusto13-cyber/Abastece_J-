@@ -139,32 +139,21 @@ function pontualidade(ps, j) {
         }).sort((a, b) => a.pct - b.pct || b.checkins - a.checkins).slice(0, 12)
     };
 }
-// ───────────────────────── 5) ROI / ECONOMIA GERADA ─────────────────────────
+// ───────────────────────── 5) CUSTO POR SERVIÇO ─────────────────────────
 /**
- * Comparação (ESTIMADA): para cada loja e mês, quantos contratados fixos ela precisaria para cobrir a SEMANA DE PICO
- * (horas do pico ÷ jornada produtiva) — mínimo 1 — a custo mensal cheio. Economia = custo fixo equivalente − gasto on-demand real.
- * Pode dar NEGATIVO (lojas com uso constante e alto): o painel mostra isso, não esconde.
+ * Custo por serviço (REAL, sem estimativa): para cada mês, gasto das lojas com serviços concluídos ÷ quantidade de serviços
+ * e ÷ horas. Não compara com contratação fixa e não usa premissas de salário, encargos ou jornada.
+ * Sem serviços concluídos no mês, os custos médios ficam nulos (estado vazio honesto, nunca zero inventado).
  */
-function roi(ps, p, agora) {
-    const meses = mesesRecentes(agora, exports.MESES_ROI), hoje = (0, exports.hojeSP)(agora), mesAtual = hoje.slice(0, 7);
-    const jornada = (p.horasSemanaFixo * p.ocupacaoFixaPct) / 100;
+function roi(ps, _p, agora) {
+    const meses = mesesRecentes(agora, exports.MESES_ROI), mesAtual = (0, exports.hojeSP)(agora).slice(0, 7);
+    const media = (valor, base) => (base > 0 ? Math.round(valor / base) : null);
     const linhas = meses.map((mes) => {
-        const ex = ps.filter((x) => (0, exports.concluido)(x) && x.data.startsWith(mes));
-        const porLoja = new Map();
-        for (const x of ex) {
-            const s = porLoja.get(x.lojaUid) || new Map();
-            s.set((0, exports.segunda)(x.data), (s.get((0, exports.segunda)(x.data)) || 0) + (0, exports.horasDe)(x));
-            porLoja.set(x.lojaUid, s);
-        }
-        let fte = 0;
-        for (const s of porLoja.values())
-            fte += Math.max(1, Math.ceil(Math.max(...s.values()) / jornada));
-        const parcial = mes === mesAtual, fator = parcial ? Number(hoje.slice(8, 10)) / diasNoMes(mes) : 1;
-        const onDemand = soma(ex, (x) => x.totalCentavos), fixo = Math.round(fte * p.custoMensalFixoCentavos * fator);
-        return { mes, parcial, horas: (0, exports.arred)(soma(ex, exports.horasDe), 1), turnos: ex.length, lojasAtivas: porLoja.size, onDemandCentavos: onDemand, fixoEquivalenteCentavos: fixo, economiaCentavos: fixo - onDemand, economiaPct: fixo > 0 ? (0, exports.arred)((100 * (fixo - onDemand)) / fixo, 1) : null, contratadosEquivalentes: fte };
+        const ex = ps.filter((x) => (0, exports.concluido)(x) && x.data.startsWith(mes)), horas = soma(ex, exports.horasDe), gasto = soma(ex, (x) => x.totalCentavos);
+        return { mes, parcial: mes === mesAtual, horas: (0, exports.arred)(horas, 1), turnos: ex.length, lojasAtivas: new Set(ex.map((x) => x.lojaUid)).size, gastoCentavos: gasto, custoPorServicoCentavos: media(gasto, ex.length), custoPorHoraCentavos: media(gasto, horas) };
     });
-    const od = soma(linhas, (m) => m.onDemandCentavos), fx = soma(linhas, (m) => m.fixoEquivalenteCentavos);
-    return { meses: linhas, acumulado: { onDemandCentavos: od, fixoEquivalenteCentavos: fx, economiaCentavos: fx - od, economiaPct: fx > 0 ? (0, exports.arred)((100 * (fx - od)) / fx, 1) : null }, premissas: { custoMensalFixoCentavos: p.custoMensalFixoCentavos, horasSemanaFixo: p.horasSemanaFixo, ocupacaoFixaPct: p.ocupacaoFixaPct } };
+    const gasto = soma(linhas, (m) => m.gastoCentavos), servicos = soma(linhas, (m) => m.turnos), horas = soma(linhas, (m) => m.horas);
+    return { meses: linhas, acumulado: { gastoCentavos: gasto, servicos, horas: (0, exports.arred)(horas, 1), custoPorServicoCentavos: media(gasto, servicos), custoPorHoraCentavos: media(gasto, horas) } };
 }
 // ───────────────────────── 6) RUPTURA EVITADA ─────────────────────────
 /** Confirmadas = chamados relâmpago concluídos (a loja declarou a ruptura). Estimadas = reposições regulares com gôndola cheia × taxa (premissa). */
@@ -313,7 +302,7 @@ function montarPainel(base, dias, redeId) {
     const ch = churn(b), np = nps(b.envios, j), vg = vagasDesatendidas(b.pedidos, p.alertaVagaHoras, b.agora);
     return {
         geradoEm: b.agora, periodo: fr.periodo, escopo: { redeId, rede: redeId ? b.redes[0]?.nome || "" : "Todas as redes e lojas" }, parametros: p, truncado: b.truncado,
-        kpis: { fillRate: fr.fillRate, fillRateNoPrazo: fr.fillRateNoPrazo, csat: cs.media, nps: np.nps, pontualidade: pt.pct, economiaCentavos: ro.acumulado.economiaCentavos, vagasDesatendidas: vg.length, lojasEmChurn: ch.resumo.risco + ch.resumo.critico, rupturasEvitadas: ru.evitadasTotal },
+        kpis: { fillRate: fr.fillRate, fillRateNoPrazo: fr.fillRateNoPrazo, csat: cs.media, nps: np.nps, pontualidade: pt.pct, custoPorServicoCentavos: ro.acumulado.custoPorServicoCentavos, vagasDesatendidas: vg.length, lojasEmChurn: ch.resumo.risco + ch.resumo.critico, rupturasEvitadas: ru.evitadasTotal },
         fillRate: fr, vagas: vg, csat: cs, pontualidade: pt, roi: ro, ruptura: ru, setores: setores(b.pedidos, j), churn: ch, nps: np
     };
 }

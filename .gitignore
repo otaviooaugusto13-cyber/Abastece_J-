@@ -5,3 +5,8 @@ serviceAccountKey.json
 relatorio-*.csv
 links-*.csv
 cs-app/
+
+# Credenciais: nunca no Git
+*firebase-adminsdk*.json
+.env.*
+!.env.example

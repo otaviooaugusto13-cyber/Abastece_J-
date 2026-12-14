@@ -136,27 +136,21 @@ export function pontualidade(ps: PedidoCS[], j: Janela): MetricaPontualidade {
   };
 }
 
-// ───────────────────────── 5) ROI / ECONOMIA GERADA ─────────────────────────
+// ───────────────────────── 5) CUSTO POR SERVIÇO ─────────────────────────
 /**
- * Comparação (ESTIMADA): para cada loja e mês, quantos contratados fixos ela precisaria para cobrir a SEMANA DE PICO
- * (horas do pico ÷ jornada produtiva) — mínimo 1 — a custo mensal cheio. Economia = custo fixo equivalente − gasto on-demand real.
- * Pode dar NEGATIVO (lojas com uso constante e alto): o painel mostra isso, não esconde.
+ * Custo por serviço (REAL, sem estimativa): para cada mês, gasto das lojas com serviços concluídos ÷ quantidade de serviços
+ * e ÷ horas. Não compara com contratação fixa e não usa premissas de salário, encargos ou jornada.
+ * Sem serviços concluídos no mês, os custos médios ficam nulos (estado vazio honesto, nunca zero inventado).
  */
-export function roi(ps: PedidoCS[], p: ParametrosCS, agora: number): MetricaRoi {
-  const meses = mesesRecentes(agora, MESES_ROI), hoje = hojeSP(agora), mesAtual = hoje.slice(0, 7);
-  const jornada = (p.horasSemanaFixo * p.ocupacaoFixaPct) / 100;
+export function roi(ps: PedidoCS[], _p: ParametrosCS, agora: number): MetricaRoi {
+  const meses = mesesRecentes(agora, MESES_ROI), mesAtual = hojeSP(agora).slice(0, 7);
+  const media = (valor: number, base: number): number | null => (base > 0 ? Math.round(valor / base) : null);
   const linhas: MesRoi[] = meses.map((mes) => {
-    const ex = ps.filter((x) => concluido(x) && x.data.startsWith(mes));
-    const porLoja = new Map<string, Map<string, number>>();
-    for (const x of ex) { const s = porLoja.get(x.lojaUid) || new Map<string, number>(); s.set(segunda(x.data), (s.get(segunda(x.data)) || 0) + horasDe(x)); porLoja.set(x.lojaUid, s); }
-    let fte = 0;
-    for (const s of porLoja.values()) fte += Math.max(1, Math.ceil(Math.max(...s.values()) / jornada));
-    const parcial = mes === mesAtual, fator = parcial ? Number(hoje.slice(8, 10)) / diasNoMes(mes) : 1;
-    const onDemand = soma(ex, (x) => x.totalCentavos), fixo = Math.round(fte * p.custoMensalFixoCentavos * fator);
-    return { mes, parcial, horas: arred(soma(ex, horasDe), 1), turnos: ex.length, lojasAtivas: porLoja.size, onDemandCentavos: onDemand, fixoEquivalenteCentavos: fixo, economiaCentavos: fixo - onDemand, economiaPct: fixo > 0 ? arred((100 * (fixo - onDemand)) / fixo, 1) : null, contratadosEquivalentes: fte };
+    const ex = ps.filter((x) => concluido(x) && x.data.startsWith(mes)), horas = soma(ex, horasDe), gasto = soma(ex, (x) => x.totalCentavos);
+    return { mes, parcial: mes === mesAtual, horas: arred(horas, 1), turnos: ex.length, lojasAtivas: new Set(ex.map((x) => x.lojaUid)).size, gastoCentavos: gasto, custoPorServicoCentavos: media(gasto, ex.length), custoPorHoraCentavos: media(gasto, horas) };
   });
-  const od = soma(linhas, (m) => m.onDemandCentavos), fx = soma(linhas, (m) => m.fixoEquivalenteCentavos);
-  return { meses: linhas, acumulado: { onDemandCentavos: od, fixoEquivalenteCentavos: fx, economiaCentavos: fx - od, economiaPct: fx > 0 ? arred((100 * (fx - od)) / fx, 1) : null }, premissas: { custoMensalFixoCentavos: p.custoMensalFixoCentavos, horasSemanaFixo: p.horasSemanaFixo, ocupacaoFixaPct: p.ocupacaoFixaPct } };
+  const gasto = soma(linhas, (m) => m.gastoCentavos), servicos = soma(linhas, (m) => m.turnos), horas = soma(linhas, (m) => m.horas);
+  return { meses: linhas, acumulado: { gastoCentavos: gasto, servicos, horas: arred(horas, 1), custoPorServicoCentavos: media(gasto, servicos), custoPorHoraCentavos: media(gasto, horas) } };
 }
 
 // ───────────────────────── 6) RUPTURA EVITADA ─────────────────────────
@@ -302,7 +296,7 @@ export function montarPainel(base: BaseCS, dias: number, redeId: string | null):
   const ch = churn(b), np = nps(b.envios, j), vg = vagasDesatendidas(b.pedidos, p.alertaVagaHoras, b.agora);
   return {
     geradoEm: b.agora, periodo: fr.periodo, escopo: { redeId, rede: redeId ? b.redes[0]?.nome || "" : "Todas as redes e lojas" }, parametros: p, truncado: b.truncado,
-    kpis: { fillRate: fr.fillRate, fillRateNoPrazo: fr.fillRateNoPrazo, csat: cs.media, nps: np.nps, pontualidade: pt.pct, economiaCentavos: ro.acumulado.economiaCentavos, vagasDesatendidas: vg.length, lojasEmChurn: ch.resumo.risco + ch.resumo.critico, rupturasEvitadas: ru.evitadasTotal },
+    kpis: { fillRate: fr.fillRate, fillRateNoPrazo: fr.fillRateNoPrazo, csat: cs.media, nps: np.nps, pontualidade: pt.pct, custoPorServicoCentavos: ro.acumulado.custoPorServicoCentavos, vagasDesatendidas: vg.length, lojasEmChurn: ch.resumo.risco + ch.resumo.critico, rupturasEvitadas: ru.evitadasTotal },
     fillRate: fr, vagas: vg, csat: cs, pontualidade: pt, roi: ro, ruptura: ru, setores: setores(b.pedidos, j), churn: ch, nps: np
   };
 }

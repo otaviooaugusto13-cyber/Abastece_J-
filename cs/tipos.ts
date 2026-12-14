@@ -33,10 +33,6 @@ export interface ParametrosCS {
   metaCsat: number;                     // 1–5
   npsPeriodicidadeDias: number;         // intervalo mínimo entre pesquisas por loja
   antecedenciaRecorrenciaDias: number;  // quantos dias à frente a recorrência vira pedido real
-  // premissas do ROI (ESTIMATIVA — ver CS-B2B-MODULO.md)
-  custoMensalFixoCentavos: number;      // custo total mensal de 1 repositor CLT (salário + encargos + benefícios)
-  horasSemanaFixo: number;              // jornada semanal do contratado
-  ocupacaoFixaPct: number;              // % da jornada realmente produtiva (férias, faltas, ociosidade)
   // premissas de ruptura evitada (ESTIMATIVA)
   itensPorHora: number;                 // itens repostos por hora de promotor
   taxaRupturaEvitadaPct: number;        // % das reposições regulares com gôndola cheia que evitam uma ruptura
@@ -44,14 +40,13 @@ export interface ParametrosCS {
 }
 export const PARAMETROS_PADRAO: ParametrosCS = {
   alertaVagaHoras: 4, inatividadeDias: 15, toleranciaPontualMin: 10, metaFillRatePct: 90, metaCsat: 4.5, npsPeriodicidadeDias: 90,
-  antecedenciaRecorrenciaDias: 14, custoMensalFixoCentavos: 360000, horasSemanaFixo: 44, ocupacaoFixaPct: 80,
+  antecedenciaRecorrenciaDias: 14,
   itensPorHora: 150, taxaRupturaEvitadaPct: 25, receitaPorRupturaCentavos: 0
 };
 /** [min, max, inteiro?] — validação no servidor e limites dos campos no painel. */
 export const LIMITES_PARAMETROS: Record<keyof ParametrosCS, [number, number, boolean]> = {
   alertaVagaHoras: [1, 72, true], inatividadeDias: [5, 90, true], toleranciaPontualMin: [0, 60, true], metaFillRatePct: [50, 100, false],
   metaCsat: [1, 5, false], npsPeriodicidadeDias: [30, 365, true], antecedenciaRecorrenciaDias: [1, 90, true],
-  custoMensalFixoCentavos: [100_000, 2_000_000, true], horasSemanaFixo: [10, 44, true], ocupacaoFixaPct: [30, 100, false],
   itensPorHora: [10, 1000, true], taxaRupturaEvitadaPct: [0, 100, false], receitaPorRupturaCentavos: [0, 10_000_000, true]
 };
 
@@ -125,11 +120,12 @@ export interface MetricaPontualidade {
   serie: { semana: string; pct: number | null; checkins: number }[];
   promotores: { nome: string; nivel: string; checkins: number; pct: number; atrasoMedioMin: number }[];   // piores primeiro, mín. 2 check-ins
 }
+/** Custo por serviço (dados reais do período; sem comparação com contratação fixa nem premissas inventadas). */
 export interface MesRoi {
   mes: string; parcial: boolean; horas: number; turnos: number; lojasAtivas: number;
-  onDemandCentavos: number; fixoEquivalenteCentavos: number; economiaCentavos: number; economiaPct: number | null; contratadosEquivalentes: number;
+  gastoCentavos: number; custoPorServicoCentavos: number | null; custoPorHoraCentavos: number | null;
 }
-export interface MetricaRoi { meses: MesRoi[]; acumulado: { onDemandCentavos: number; fixoEquivalenteCentavos: number; economiaCentavos: number; economiaPct: number | null }; premissas: Pick<ParametrosCS, "custoMensalFixoCentavos" | "horasSemanaFixo" | "ocupacaoFixaPct"> }
+export interface MetricaRoi { meses: MesRoi[]; acumulado: { gastoCentavos: number; servicos: number; horas: number; custoPorServicoCentavos: number | null; custoPorHoraCentavos: number | null } }
 export interface MetricaRuptura {
   reposicoes: number; horas: number; itensRepostosEst: number; gondolasCheias: number; chamadosRelampago: number;
   evitadasConfirmadas: number; evitadasEstimadas: number; evitadasTotal: number; vendaPreservadaCentavos: number | null;
@@ -169,7 +165,7 @@ export interface MetricaNps {
 }
 export interface KpisCS {
   fillRate: number | null; fillRateNoPrazo: number | null; csat: number | null; nps: number | null; pontualidade: number | null;
-  economiaCentavos: number; vagasDesatendidas: number; lojasEmChurn: number; rupturasEvitadas: number;
+  custoPorServicoCentavos: number | null; vagasDesatendidas: number; lojasEmChurn: number; rupturasEvitadas: number;
 }
 export interface PainelCS {
   geradoEm: number; periodo: { desde: string; ate: string; dias: number };

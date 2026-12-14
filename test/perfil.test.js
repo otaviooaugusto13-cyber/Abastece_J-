@@ -57,17 +57,25 @@ t("palavras-chave: únicas, até 12, incluem áreas e traços; entrada suja é f
     assert.ok(k.length <= 12 && new Set(k.map((x) => x.toLowerCase())).size === k.length); assert.ok(k.includes("mercearia") && k.includes("bebidas") && k.includes("responsabilidade") && k.includes("4+ anos de experiência"));
     assert.deepEqual(P.gerarPalavrasChave({}), []);
 });
-t("ranking: perto + experiência + perfil vence; fatores desconhecidos não penalizam", () => {
+t("pontuação: perto + experiência vencem; o Eneagrama NÃO entra (ranking por perfil psicológico desligado); fatores desconhecidos não penalizam", () => {
     const ctx = { experiencias: [{ area: "Mercearia", anos: 5 }], eneagrama: { tipo: 1, asa: 9 } };
     const bom = P.pontuarOferta({ foco: "Mercearia" }, { ...ctx, distKm: 1 }), ruim = P.pontuarOferta({ foco: "Montagem de ilhas" }, { ...ctx, distKm: 18 });
-    assert.ok(bom.score >= 90 && bom.nivel === "alto" && bom.razoes.length === 3, JSON.stringify(bom)); assert.ok(ruim.score < 55, JSON.stringify(ruim));
+    assert.ok(bom.score >= 90 && bom.nivel === "alto" && bom.razoes.length === 2, JSON.stringify(bom)); assert.equal(bom.partes.enea, null); assert.ok(!bom.razoes.some((r) => /perfil|Eneagrama|🧠/i.test(r)));
+    for (const e of [{ tipo: 1, asa: 9 }, { tipo: 8 }, null]) assert.deepEqual(P.pontuarOferta({ foco: "Mercearia" }, { experiencias: ctx.experiencias, eneagrama: e, distKm: 1 }), bom, "o Eneagrama mudou a pontuação"); assert.ok(ruim.score < 55, JSON.stringify(ruim));
     const so = P.pontuarOferta({ foco: "Mercearia" }, { distKm: 0 }); assert.equal(so.score, 100); assert.equal(so.conhecidos, 1);
     assert.equal(P.pontuarOferta({ foco: "Bebidas" }, {}).score, null);
     assert.equal(P.pontuarOferta({ foco: "Mercearia" }, { distKm: 25 }).partes.dist, 0, "além do raio zera a proximidade");
 });
-t("ranquearOfertas ordena por score, depois distância", () => {
+t("ranquearOfertas (helper) ordena por score, depois distância — e o Eneagrama não muda a ordem", () => {
     const r = P.ranquearOfertas([{ id: "ilha", foco: "Montagem de ilhas", distKm: 2, data: "2026-11-01", entrada: "08:00" }, { id: "merc", foco: "Mercearia", distKm: 2, data: "2026-11-01", entrada: "08:00" }], { experiencias: [{ area: "Mercearia", anos: 3 }], eneagrama: { tipo: 1 } });
     assert.deepEqual(r.map((x) => x.id), ["merc", "ilha"]);
+    const inv = P.ranquearOfertas([{ id: "ilha", foco: "Montagem de ilhas", distKm: 2, data: "2026-11-01", entrada: "08:00" }, { id: "merc", foco: "Mercearia", distKm: 2, data: "2026-11-01", entrada: "08:00" }], { experiencias: [{ area: "Mercearia", anos: 3 }], eneagrama: { tipo: 9 } });
+    assert.deepEqual(inv.map((x) => [x.id, x.match.score]), r.map((x) => [x.id, x.match.score]));
+});
+t("tela do prestador: ofertas ordenadas por distância e categoria, sem \"match\" nem Eneagrama no ranking", () => {
+    const js = fs.readFileSync(new URL("../script-personal.js", import.meta.url), "utf8"), html = fs.readFileSync(new URL("../promotor.html", import.meta.url), "utf8");
+    assert.match(js, /ordem = "perto"/); assert.doesNotMatch(js, /ordem = "match"|ranquearOfertas|pontuarOferta|% de match|Melhor match|Sugeridas para você/);
+    assert.doesNotMatch(html, /Melhor match|ordenadas por compatibilidade|sugerir vagas com a sua cara/);
 });
 t("cursos: agrupa por categoria na ordem, esconde vazias e trata módulos antigos como habilitação", () => {
     const g = K.agruparCursos([{ id: "1", ordem: 2, concluido: true }, { id: "2", ordem: 1, concluido: false, obrigatorio: true, categoria: "habilitacao" }, { id: "3", ordem: 1, categoria: "perdas", obrigatorio: false }, { id: "4", ordem: 1, obrigatorio: false }]);

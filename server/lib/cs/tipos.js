@@ -25,13 +25,12 @@ exports.SETORES_PEDIDO = ["Mercearia", "Hortifruti / FLV", "Frios & Laticínios"
 exports.SETORES_DESTAQUE = ["Mercearia", "Frios & Laticínios", "Hortifruti / FLV", "Depósito", "Padaria"];
 exports.PARAMETROS_PADRAO = {
     alertaVagaHoras: 4, inatividadeDias: 15, toleranciaPontualMin: 10, metaFillRatePct: 90, metaCsat: 4.5, npsPeriodicidadeDias: 90,
-    antecedenciaRecorrenciaDias: 14, custoMensalFixoCentavos: 360000, horasSemanaFixo: 44, ocupacaoFixaPct: 80,
+    antecedenciaRecorrenciaDias: 14,
     itensPorHora: 150, taxaRupturaEvitadaPct: 25, receitaPorRupturaCentavos: 0
 };
 /** [min, max, inteiro?] — validação no servidor e limites dos campos no painel. */
 exports.LIMITES_PARAMETROS = {
     alertaVagaHoras: [1, 72, true], inatividadeDias: [5, 90, true], toleranciaPontualMin: [0, 60, true], metaFillRatePct: [50, 100, false],
     metaCsat: [1, 5, false], npsPeriodicidadeDias: [30, 365, true], antecedenciaRecorrenciaDias: [1, 90, true],
-    custoMensalFixoCentavos: [100_000, 2_000_000, true], horasSemanaFixo: [10, 44, true], ocupacaoFixaPct: [30, 100, false],
     itensPorHora: [10, 1000, true], taxaRupturaEvitadaPct: [0, 100, false], receitaPorRupturaCentavos: [0, 10_000_000, true]
 };

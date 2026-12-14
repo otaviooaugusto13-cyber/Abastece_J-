@@ -3,7 +3,7 @@
 //   2) pontua cada vaga (0–100) cruzando DISTÂNCIA, EXPERIÊNCIA e ENEAGRAMA, com os motivos em texto.
 //
 // Transparência: é um gerador por regras (determinístico, funciona offline, sem custo e sem "inventar" fatos).
-// O Eneagrama aqui é só uma afinidade de estilo de trabalho para sugerir vagas — NÃO é diagnóstico nem critério de aprovação.
+// O Eneagrama aqui é recurso OPCIONAL de autoconhecimento: NÃO ordena nem filtra oportunidades, NÃO é diagnóstico e NÃO é critério de aprovação.
 import { SETORES } from "./core.js";
 import { RAIO_KM } from "./geo.js";
 
@@ -127,9 +127,9 @@ export function gerarBio({ experiencias, eneagrama } = {}) {
 export const gerarPerfil = (dados) => ({ palavrasChave: gerarPalavrasChave(dados), bio: gerarBio(dados), experiencias: normalizarExperiencias(dados?.experiencias) });
 
 // ============================================================
-// 4) Ranking das ofertas: distância + experiência + Eneagrama
+// 4) Pontuação das ofertas: distância + experiência (o Eneagrama NÃO entra: ranking por perfil psicológico DESLIGADO)
 // ============================================================
-export const PESOS = { dist: 40, exp: 35, enea: 25 };
+export const PESOS = { dist: 40, exp: 35, enea: 0 };   // enea: 0 — perfil psicológico sem efeito algum na pontuação
 const fatorAnos = (a) => (a >= 5 ? 1 : a >= 3 ? .95 : a >= 2 ? .85 : a >= 1 ? .75 : .6);
 
 /** 0–1 (ou null quando o promotor ainda não informou experiências). */
@@ -155,12 +155,11 @@ export const afinidadeDistancia = (km, raio = RAIO_KM) => (Number.isFinite(km) ?
  * @returns {{score:number|null, partes:{dist,exp,enea}, razoes:string[], nivel:"alto"|"medio"|"baixo"|"nenhum", conhecidos:number}}
  */
 export function pontuarOferta(oferta, { distKm = null, experiencias = [], eneagrama = null, raio = RAIO_KM, fmtKm = (k) => `${k.toFixed(1)} km` } = {}) {
-    const dist = afinidadeDistancia(distKm, raio), exp = afinidadeExperiencia(experiencias, oferta?.foco), enea = afinidadeEneagrama(eneagrama, oferta?.foco);
+    const dist = afinidadeDistancia(distKm, raio), exp = afinidadeExperiencia(experiencias, oferta?.foco), enea = null;   // `eneagrama` é ignorado de propósito
     const f = [["dist", dist, PESOS.dist], ["exp", exp?.v ?? null, PESOS.exp], ["enea", enea, PESOS.enea]].filter(([, v]) => v !== null);
     const razoes = [];
     if (dist !== null && dist >= .5) razoes.push(`📍 A ${fmtKm(distKm)} de você`);
     if (exp && exp.v >= .6) razoes.push(exp.direta ? `💼 ${exp.anos >= 1 ? anosTxt(exp.anos) + " de" : "Sua"} experiência em ${NOME_CURTO[oferta.foco] || oferta.foco}` : `💼 Experiência relacionada: ${AREA[exp.area].nome}`);
-    if (enea !== null && enea >= .75) razoes.push(`🧠 Seu perfil (${ENEAGRAMA[eneagrama.tipo].tracos[0]}) combina com ${NOME_CURTO[oferta.foco] || oferta.foco}`);
     const partes = { dist, exp: exp?.v ?? null, enea };
     if (!f.length) return { score: null, partes, razoes, nivel: "nenhum", conhecidos: 0 };
     const total = f.reduce((a, [, , p]) => a + p, 0), score = Math.round((f.reduce((a, [, v, p]) => a + v * p, 0) / total) * 100);

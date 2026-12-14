@@ -51,10 +51,10 @@ export default function CsB2bDashboard({ getToken, apiBase = "", onReautenticar 
   </div>;
 }
 
-/** Visão geral: KPIs + fill rate (1), CSAT (3), economia (5), ruptura (6), setores (13). */
+/** Visão geral: KPIs + fill rate (1), CSAT (3), custo por serviço (5), ruptura (6), setores (13). */
 function Visao({ p }: { p: PainelCS }) {
   const k = p.kpis, fr = p.fillRate, ok = (v: number | null, meta: number) => (v === null ? "neutro" : v >= meta ? "ok" : "ruim") as "ok" | "ruim" | "neutro";
-  const roi = p.roi.meses.map((m) => ({ mes: m.mes + (m.parcial ? "*" : ""), onDemand: m.onDemandCentavos / 100, fixo: m.fixoEquivalenteCentavos / 100, economia: m.economiaCentavos / 100 }));
+  const roi = p.roi.meses.map((m) => ({ mes: m.mes + (m.parcial ? "*" : ""), gasto: m.gastoCentavos / 100, porServico: m.custoPorServicoCentavos === null ? null : m.custoPorServicoCentavos / 100 }));
   return <div className="cs-grade">
     <div className="cs-grade g4">
       <Kpi rotulo="Taxa de preenchimento" valor={pc(k.fillRate)} sub={`meta ${pc(fr.metaPct)} · ${fr.concluidas}/${fr.encerradas} missões`} tom={ok(k.fillRate, fr.metaPct)} />
@@ -62,7 +62,7 @@ function Visao({ p }: { p: PainelCS }) {
       <Kpi rotulo="Satisfação da loja (CSAT)" valor={k.csat === null ? "—" : `${num(k.csat, 2)} ★`} sub={`${p.csat.total} avaliações · ${pc(p.csat.csatPct)} satisfeitos`} tom={ok(k.csat, p.csat.metaMedia)} />
       <Kpi rotulo="NPS B2B" valor={k.nps === null ? "—" : String(k.nps)} sub={`${p.nps.respostas} respostas`} tom={k.nps === null ? "neutro" : k.nps >= 50 ? "ok" : k.nps < 0 ? "ruim" : "neutro"} />
       <Kpi rotulo="Pontualidade (check-in)" valor={pc(k.pontualidade)} sub={`${p.pontualidade.pontuais}/${p.pontualidade.checkins} no horário`} tom={ok(k.pontualidade, 90)} />
-      <Kpi rotulo="Economia estimada" valor={brl(k.economiaCentavos)} sub="vs. contratados fixos" tom={k.economiaCentavos >= 0 ? "ok" : "ruim"} />
+      <Kpi rotulo="Custo médio por serviço" valor={k.custoPorServicoCentavos === null ? "—" : brl(k.custoPorServicoCentavos)} sub="serviços concluídos no período" />
       <Kpi rotulo="Rupturas evitadas (est.)" valor={String(k.rupturasEvitadas)} sub={`${p.ruptura.evitadasConfirmadas} confirmadas`} />
       <Kpi rotulo="Vagas sem promotor" valor={String(k.vagasDesatendidas)} sub={`${k.lojasEmChurn} loja(s) em risco de churn`} tom={k.vagasDesatendidas ? "ruim" : "ok"} />
     </div>
@@ -71,8 +71,8 @@ function Visao({ p }: { p: PainelCS }) {
         <p className="cs-nota">{fr.semPromotor} missões ficaram sem promotor · {fr.faltaPromotor} foram aceitas e não executadas · aceite: {pc(fr.taxaAceite)}</p></Card>
       <Card titulo="Satisfação (CSAT) por semana">{p.csat.serie.length ? <ResponsiveContainer width="100%" height={260}><ComposedChart data={p.csat.serie.map((s) => ({ ...s, semana: dataBR(s.semana).slice(0, 5) }))}><CartesianGrid stroke={COR.grade} /><XAxis dataKey="semana" {...EIXO} /><YAxis yAxisId="a" domain={[1, 5]} {...EIXO} /><YAxis yAxisId="q" orientation="right" {...EIXO} /><Tooltip {...TOOLTIP} /><Legend /><Bar yAxisId="q" dataKey="qtd" name="Avaliações" fill={COR.grade} /><Line yAxisId="a" dataKey="media" name="Média ★" stroke={COR.ouro} strokeWidth={2} /></ComposedChart></ResponsiveContainer> : <Vazio />}
         <p className="cs-nota">{p.csat.baixas} avaliação(ões) com 2★ ou menos.</p></Card>
-      <Card titulo="Economia gerada — on-demand × contratados fixos (estimativa)">{roi.length ? <ResponsiveContainer width="100%" height={260}><ComposedChart data={roi}><CartesianGrid stroke={COR.grade} /><XAxis dataKey="mes" {...EIXO} /><YAxis {...EIXO} tickFormatter={(v: number) => `R$ ${num(v / 1000, 0)}k`} /><Tooltip {...TOOLTIP} formatter={(v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} /><Legend /><Bar dataKey="fixo" name="Equivalente fixo" fill={COR.suave} radius={[4, 4, 0, 0]} /><Bar dataKey="onDemand" name="On-demand (real)" fill={COR.azul} radius={[4, 4, 0, 0]} /><Line dataKey="economia" name="Economia" stroke={COR.verde} strokeWidth={2} /></ComposedChart></ResponsiveContainer> : <Vazio />}
-        <p className="cs-nota">Premissas: {brl(p.roi.premissas.custoMensalFixoCentavos)}/mês por contratado, {p.roi.premissas.horasSemanaFixo} h/sem, {p.roi.premissas.ocupacaoFixaPct}% produtivo; time fixo dimensionado pela semana de pico de cada loja. * mês em curso (custo fixo proporcional). Economia negativa = uso contínuo alto.</p></Card>
+      <Card titulo="Custo por serviço (valores reais)">{roi.some((m) => m.porServico !== null) ? <ResponsiveContainer width="100%" height={260}><ComposedChart data={roi}><CartesianGrid stroke={COR.grade} /><XAxis dataKey="mes" {...EIXO} /><YAxis {...EIXO} tickFormatter={(v: number) => `R$ ${num(v, 0)}`} /><Tooltip {...TOOLTIP} formatter={(v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} /><Legend /><Bar dataKey="gasto" name="Gasto no mês" fill={COR.azul} radius={[4, 4, 0, 0]} /><Line dataKey="porServico" name="Custo por serviço" stroke={COR.verde} strokeWidth={2} connectNulls={false} /></ComposedChart></ResponsiveContainer> : <Vazio />}
+        <p className="cs-nota">Gasto das lojas com serviços concluídos ÷ quantidade de serviços. * mês em curso. Meses sem serviço concluído ficam sem ponto.</p></Card>
       <Card titulo="Ruptura evitada e reposição">{p.ruptura.serie.length ? <ResponsiveContainer width="100%" height={260}><AreaChart data={p.ruptura.serie}><CartesianGrid stroke={COR.grade} /><XAxis dataKey="mes" {...EIXO} /><YAxis {...EIXO} /><Tooltip {...TOOLTIP} /><Area dataKey="evitadas" name="Rupturas evitadas" stroke={COR.verde} fill={COR.verde} fillOpacity={0.25} /></AreaChart></ResponsiveContainer> : <Vazio />}
         <p className="cs-nota">{num(p.ruptura.horas)} h de reposição · ≈ {p.ruptura.itensRepostosEst.toLocaleString("pt-BR")} itens repostos (estimado a {p.parametros.itensPorHora}/h) · {p.ruptura.chamadosRelampago} chamados relâmpago{p.ruptura.vendaPreservadaCentavos !== null ? ` · venda preservada ≈ ${brl(p.ruptura.vendaPreservadaCentavos)}` : ""}.</p></Card>
     </div>

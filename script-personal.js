@@ -23,7 +23,7 @@ import { detalheFinanceiro, textoRecebimento } from "./oferta-financeiro.js";
 import { abrirAvaliacaoServico } from "./avaliacao-ui.js";
 import { pctBps, brl, reaisParaCentavos, TAXAS, esc, fmtData, fmtDataHora, hojeLocal, mascaraCPF, mascaraTelefone, cpfValido, soDigitos, estaPago, valorPromotor, validarNascimento, limitesNascimento, SETORES, CATEGORIAS, categoriaDoSetor, textoTermos, calcularDiaria } from "./core.js";
 import { CIDADES, RAIO_KM, definirRaioKm, acharCidade, rotuloCidade, distanciaKm, cidadeMaisProxima, cidadeDaVaga, pontoDaVaga, contarPorCidade, filtrarPorRaio, fmtKm, rumoRad, observarPosicao } from "./geo.js";
-import { AREAS, AREA, ENEAGRAMA, INSTINTOS, MAX_EXPERIENCIAS, asasDoTipo, codigoEneagrama, lerCodigoEneagrama, eneagramaValido, normalizarExperiencias, gerarPerfil, pontuarOferta, ranquearOfertas } from "./perfil-inteligente.js";
+import { AREAS, AREA, ENEAGRAMA, INSTINTOS, MAX_EXPERIENCIAS, asasDoTipo, codigoEneagrama, lerCodigoEneagrama, eneagramaValido, normalizarExperiencias, gerarPerfil } from "./perfil-inteligente.js";
 import { agruparCursos, statusCurso } from "./cursos.js";
 import { $, dialogo, toast, ok, erro, iniciarTema, alternarTema, ligarMascaras, abrir, fechar, skeleton, vazio, registrarSW, instalarApp, pedirPermissaoNotificacao, notificar } from "./ui.js";
 import { iniciar as iniciarJogo, abrirCheckin, abrirCheckout, abrirFaltaLoja, alertaRelampago, manterPosicao, pararPosicao } from "./promotor-jogo.js";
@@ -32,7 +32,7 @@ import { iniciarVagas } from "./vagas.js";                   // mural de vagas +
 import { montarOnline } from "./promotor-online.js";         // "aparecer para lojas próximas" (mapa das lojas)
 montarOnline();   // online AUTOMÁTICO ao abrir o app (sem interruptor)
 let usuario = null, pub = {}, priv = {}, hab = { habilitado: false, pendencias: [], treinamento: { concluidos: 0, total: 0, completo: false } }, treino = null, carteiraDados = null;
-let ofertas = [], turnos = [], filtroSetor = "", ordem = "match";
+let ofertas = [], turnos = [], filtroSetor = "", ordem = "perto";
 let perfilIA = { experiencias: [], eneagrama: null, palavrasChave: [], bioAuto: true };
 let rep = null, repTimer = null;                 // reputação/gamificação
 let offUn = null, turnosUn = null, chatUn = null, chatPedido = null, qrAtual = null;
@@ -325,7 +325,7 @@ function renderTudo() {
 // ---------- ofertas: geolocalização em tempo real, contadores por cidade, raio de 20 km e ranking ----------
 const CHAVE_CIDADE = "abastece_cidade_manual";
 let pos = null, posFonte = "", geoEstado = "idle", geoErro = "", pararGeo = null, modo = "perto", filtroCidade = "", ofertasVistas = new Map();
-const ORDENS = ["match", "perto", "valor", "data"], ROT_ORDEM = { match: "Melhor match ✨", perto: "Mais perto 📍", valor: "Maior valor ↓", data: "Mais cedo ↑" };
+const ORDENS = ["perto", "valor", "data"], ROT_ORDEM = { perto: "Mais perto 📍", valor: "Maior valor ↓", data: "Mais cedo ↑" };
 const cidadeManual = () => { try { return localStorage.getItem(CHAVE_CIDADE) || ""; } catch (e) { return ""; } };
 const cidadeFallback = () => acharCidade(cidadeManual()) || acharCidade(pub.cidade);
 const abaOfertasAtiva = () => $("tab-ofertas").classList.contains("active");
@@ -372,11 +372,10 @@ function desenharChips(base) {
     $("chips-cidades").innerHTML = `<button class="pill city${todas ? " sel" : ""}" data-cidade="">Todas<b>${base.length}</b></button>` + c.map((x) => `<button class="pill city${modo === "cidades" && filtroCidade === x.cidade ? " sel" : ""}" data-cidade="${esc(x.cidade)}">${esc(x.cidade.replace(/ - [A-Z]{2}$/, ""))}<b>${x.vagas}</b><small>${x.vagas === 1 ? "vaga" : "vagas"}</small></button>`).join("");
 }
 function cartaoOferta(x, compacto = false) {
-    const m = x.match, paraMim = x.promotorPreferido && x.promotorPreferido === usuario.uid, cid = cidadeDaVaga(x), rel = x.tipo === "ruptura";
+    const paraMim = x.promotorPreferido && x.promotorPreferido === usuario.uid, cid = cidadeDaVaga(x), rel = x.tipo === "ruptura";
     const resta = rel && x.expiraEm?.toMillis ? Math.max(0, x.expiraEm.toMillis() - Date.now()) : 0;
     const local = cid || x.distKm != null ? `<span class="dist-tag">📍 ${esc(cid)}${x.distKm != null && Number.isFinite(x.distKm) ? `${cid ? " · " : ""}${fmtKm(x.distKm)}` : ""}</span>` : "";
-    const anel = m?.score != null ? `<div class="match ${m.nivel}" style="--p:${m.score}" title="Compatibilidade com você"><b>${m.score}%</b><span>match</span></div>` : "";
-    if (compacto) return `<article class="card sug-card" data-det="${esc(x.id)}" role="button" tabindex="0"><div class="sug-top">${anel || "<span></span>"}<strong style="color:var(--green)">${brl(valorOferta(x))}</strong></div><h4>${esc(x.loja)}</h4><div class="meta">${fmtData(x.data)} · ${esc(x.entrada)}–${esc(x.saida)} · ${esc(x.foco)}</div>${local}</article>`;
+    if (compacto) return `<article class="card sug-card" data-det="${esc(x.id)}" role="button" tabindex="0"><div class="sug-top"><span></span><strong style="color:var(--green)">${brl(valorOferta(x))}</strong></div><h4>${esc(x.loja)}</h4><div class="meta">${fmtData(x.data)} · ${esc(x.entrada)}–${esc(x.saida)} · ${esc(x.foco)}</div>${local}</article>`;
     const cat = categoriaDoSetor(x.foco), trav = !catsOk().has(cat), nomeCat = CATEGORIAS[cat]?.titulo || x.foco;
     const rodape = trav ? `<div class="trava"><span aria-hidden="true">🔒</span><span>Exige habilitação em ${esc(nomeCat)}</span></div><div class="acoes"><button class="btn btn-ghost btn-sm" data-det="${esc(x.id)}">Detalhes</button><button class="btn btn-ghost btn-sm" data-hab-iniciar="${esc(cat || "")}">Habilitar-me em ${esc(nomeCat)}</button></div>`
         : `<div class="acoes"><button class="btn btn-ghost btn-sm" data-det="${esc(x.id)}">Detalhes</button><button class="btn btn-primary btn-sm" data-aceitar="${esc(x.id)}">Aceitar turno</button></div>`;
@@ -404,9 +403,10 @@ function renderOfertas() {
         if (filtroCidade) l = l.filter((x) => cidadeDaVaga(x) === filtroCidade);
         l = l.map((x) => { const d = pos ? distanciaKm(pos, pontoDaVaga(x)) : Infinity; return Number.isFinite(d) ? { ...x, distKm: d } : x; });
     }
-    let rk = ranquearOfertas(l, { experiencias: perfilIA.experiencias, eneagrama: perfilIA.eneagrama, fmtKm });
+    // Ordem: distância (padrão), valor ou data. A categoria é o filtro de setor. Nenhum perfil psicológico entra na ordenação.
+    let rk = [...l];
     if (ordem === "perto") rk.sort((a, b) => (a.distKm ?? 1e9) - (b.distKm ?? 1e9));
-    else if (ordem === "valor") rk.sort((a, b) => valorPromotor(b) - valorPromotor(a) || (b.match.score ?? -1) - (a.match.score ?? -1));
+    else if (ordem === "valor") rk.sort((a, b) => valorPromotor(b) - valorPromotor(a) || (a.distKm ?? 1e9) - (b.distKm ?? 1e9));
     else if (ordem === "data") rk.sort((a, b) => `${a.data}${a.entrada}`.localeCompare(`${b.data}${b.entrada}`));
     rk.sort((a, b) => (b.tipo === "ruptura") - (a.tipo === "ruptura"));          // chamados relâmpago sempre no topo (ordenação estável mantém o resto)
     // Só pode ACEITAR oferta de categoria em que está habilitado (o servidor confere de novo). As demais ficam no fim, travadas.
@@ -415,13 +415,9 @@ function renderOfertas() {
     const nLib = rk.filter(liberada).length;
     ofertasVistas = new Map(rk.map((o) => [o.id, o]));
     dotOfertas(nLib);
-    // "Sugeridas para você": as melhores do ranking (só com pelo menos 2 sinais conhecidos, senão o score não diz nada)
-    const top = ordem === "match" ? rk.filter((o) => liberada(o) && o.match.nivel === "alto" && o.match.conhecidos >= 2).slice(0, 3) : [];
-    $("sugestoes").hidden = !top.length || rk.length < 2;
-    if (top.length) $("sugestoes").innerHTML = `<div class="section-title" style="margin-top:0">✨ Sugeridas para você</div><div class="sug-row">${top.map((o) => cartaoOferta(o, true)).join("")}</div>`;
-    const semPerfil = !perfilIA.experiencias.length && !perfilIA.eneagrama;
+    $("sugestoes").hidden = true;                    // bloco de sugestões por perfil: desligado
     const aviso = (priv.menor ? `<div class="banner mb"><span class="ico">🌞</span><div class="small">Como você tem menos de 18 anos, aparecem só turnos diurnos (${MENOR_JANELA_INICIO}–${MENOR_JANELA_FIM}) em setores permitidos.</div></div>` : "")
-        + (semPerfil ? `<div class="banner mb"><span class="ico">🧠</span><div class="grow small"><strong>Receba vagas com a sua cara.</strong><br>Informe sua experiência e seu Eneagrama para ver a compatibilidade de cada vaga.<br><button class="btn btn-ghost btn-sm mt" data-abrir="sheet-perfil">Completar perfil</button></div></div>` : "");
+        ;
     let vz = "";
     if (!rk.length) {
         if (modo === "perto" && !pos) vz = vazio("📍", "Precisamos da sua localização", geoErro || "Ative a localização para ver as vagas em até 20 km.", '<button class="btn btn-primary mt" data-geo="atualizar">Ativar localização</button>');
@@ -451,16 +447,12 @@ function radarSVG(x) {
 }
 function abrirDetalhe(id) {
     const x = ofertasVistas.get(id) || ofertas.find((o) => o.id === id); if (!x) return;
-    const m = x.match || pontuarOferta(x, { distKm: pos ? distanciaKm(pos, pontoDaVaga(x)) : null, experiencias: perfilIA.experiencias, eneagrama: perfilIA.eneagrama, fmtKm });
     const d = x.distKm ?? (pos ? distanciaKm(pos, pontoDaVaga(x)) : Infinity), cid = cidadeDaVaga(x);
     const barra = (rot, v) => `<div class="bar3"><div class="row"><span>${rot}</span><span>${v === null ? "—" : Math.round(v * 100) + "%"}</span></div><div class="progress"><i style="width:${v === null ? 0 : Math.round(v * 100)}%"></i></div></div>`;
     $("of-titulo").textContent = x.loja;
-    $("of-corpo").innerHTML = `<div class="row between"><div class="muted small">📍 ${esc(cid || "Localização não informada")}${Number.isFinite(d) ? ` · ${fmtKm(d)} de você` : ""}</div>${m.score != null ? `<span class="badge ${m.nivel === "alto" ? "green" : m.nivel === "medio" ? "" : "blue"}">${m.score}% de match</span>` : ""}</div>
+    $("of-corpo").innerHTML = `<div class="row between"><div class="muted small">📍 ${esc(cid || "Localização não informada")}${Number.isFinite(d) ? ` · ${fmtKm(d)} de você` : ""}</div></div>
         ${radarSVG(x)}
         <div class="of-info"><div><small>Data</small><strong>${fmtData(x.data)}</strong></div><div><small>Horário</small><strong>${esc(x.entrada)}–${esc(x.saida)}</strong></div><div><small>Setor</small><strong>${esc(x.foco)}</strong></div><div><small>Receba até</small><strong style="color:var(--green)">${brl(valorOferta(x))}</strong></div></div>
-        <div class="card flat mb"><h4 class="highlight mb">Por que combina com você</h4>${barra("Proximidade", m.partes.dist)}${barra("Experiência", m.partes.exp)}${barra("Perfil (Eneagrama)", m.partes.enea)}
-        ${m.razoes.length ? `<div class="razoes">${m.razoes.map((r) => `<span>${esc(r)}</span>`).join("")}</div>` : '<p class="muted small">Complete sua experiência e seu perfil para ver os motivos.</p>'}
-        ${m.conhecidos < 3 ? '<button class="btn btn-ghost btn-sm mt" data-fechar="sheet-oferta" data-abrir="sheet-perfil">Completar perfil</button>' : ""}</div>
         ${detalheFinanceiro({ nivelId: rep?.nivel?.id || "bronze", semTaxa: semTaxaAgora(), bonusCentavos: x.bonusCentavos || 0, valorCentavos: x.valorCentavos, restantesSemTaxa: rep?.turnosSemTaxa?.restantes || 0, pagamentoStatus: x.pagamentoStatus || "pending", pagamentoMetodo: x.pagamentoMetodo || null, valorPromotorCentavos: x.pagamentoStatus === "paid" ? x.valorPromotorCentavos : null, taxaMpCentavos: x.taxaMpCentavos, comissaoCentavos: x.comissaoCentavos })}
         ${(() => { const cat = categoriaDoSetor(x.foco); return catsOk().has(cat) ? `<button class="btn btn-primary" data-aceitar="${esc(x.id)}">Aceitar turno</button>` : `<div class="trava"><span aria-hidden="true">🔒</span><span>Exige habilitação em ${esc(CATEGORIAS[cat]?.titulo || x.foco)}</span></div><button class="btn btn-primary mt" data-fechar="sheet-oferta" data-hab-iniciar="${esc(cat || "")}">Habilitar-me agora</button>`; })()}`;
     abrir("sheet-oferta");
